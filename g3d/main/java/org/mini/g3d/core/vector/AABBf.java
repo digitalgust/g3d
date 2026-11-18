@@ -26,7 +26,6 @@ package org.mini.g3d.core.vector;
 import java.io.IOException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
-import java.text.DecimalFormat;
 
 
 /**
@@ -694,8 +693,6 @@ public class AABBf {
 
     /**
      * Return a string representation of this AABB.
-     * <p>
-     * This method creates a new {@link DecimalFormat} on every invocation with the format string "<code>0.000E0;-</code>".
      *
      * @return the string representation
      */
