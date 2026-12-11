@@ -7,6 +7,11 @@ out vec4 out_Color;
 uniform sampler2D depthTexture;
 uniform sampler2D sceneTexture;
 uniform sampler3D perlinNoise;  // 柏林噪声纹理
+
+// 注意: 本片元着色器里不要用内置inverse()求逆矩阵。
+// Intel核显的macOS驱动(4.1 INTEL-18.8.4)把片元里的inverse()编译得极慢:
+// 2880x1800下这一个pass要约1.3秒, 整个游戏变成几秒一帧;
+// 改用CPU算好的逆矩阵后同一pass约8ms, 其他GPU上也省掉了每像素的求逆
 uniform vec3 fogColor;
 uniform float fogDensity;   // 云海最浓处的浓度 0~1
 uniform vec4 fogArea;       // 地图矩形 minX,minZ,maxX,maxZ (世界坐标), 矩形外是云海
@@ -15,16 +20,17 @@ uniform float fogHeight;    // 云海平面高度, 天空视线与该平面的�
 uniform float fogDepthFade; // 场景像素低于云面时, 溶入云中的垂直过渡深度(云的厚度感)
 uniform float time;         // 用于云的流动和翻涌
 uniform vec3 cameraPosition;
-uniform mat4 projectionMatrix;  // 投影矩阵
-uniform mat4 viewMatrix;  // 视图矩阵
+// 投影/视图矩阵的逆, 由CPU每帧求逆后传入
+uniform mat4 invProjectionMatrix;
+uniform mat4 invViewMatrix;
 
 // 计算世界空间位置
 vec3 getWorldPos(vec2 texCoord, float depth) {
     float z = depth * 2.0 - 1.0;
     vec4 clipSpacePosition = vec4(texCoord * 2.0 - 1.0, z, 1.0);
-    vec4 viewSpacePosition = inverse(projectionMatrix) * clipSpacePosition;
+    vec4 viewSpacePosition = invProjectionMatrix * clipSpacePosition;
     viewSpacePosition /= viewSpacePosition.w;
-    vec4 worldSpacePosition = inverse(viewMatrix) * viewSpacePosition;
+    vec4 worldSpacePosition = invViewMatrix * viewSpacePosition;
     return worldSpacePosition.xyz;
 }
 

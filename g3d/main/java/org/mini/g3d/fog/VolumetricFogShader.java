@@ -10,8 +10,8 @@ public class VolumetricFogShader extends ShaderProgram {
     private static final String VERTEX_FILE = "/org/mini/g3d/res/shader/volumetricFogVertex.glsl";
     private static final String FRAGMENT_FILE = "/org/mini/g3d/res/shader/volumetricFogFragment.glsl";
 
-    private int location_projectionMatrix;
-    private int location_viewMatrix;
+    private int location_invProjectionMatrix;
+    private int location_invViewMatrix;
     private int location_fogColor;
     private int location_fogDensity;
     private int location_fogArea;
@@ -27,8 +27,8 @@ public class VolumetricFogShader extends ShaderProgram {
 
     @Override
     protected void getAllUniformLocations() {
-        location_projectionMatrix = super.getUniformLocation("projectionMatrix");
-        location_viewMatrix = super.getUniformLocation("viewMatrix");
+        location_invProjectionMatrix = super.getUniformLocation("invProjectionMatrix");
+        location_invViewMatrix = super.getUniformLocation("invViewMatrix");
         location_fogColor = super.getUniformLocation("fogColor");
         location_fogDensity = super.getUniformLocation("fogDensity");
         location_fogArea = super.getUniformLocation("fogArea");
@@ -45,12 +45,18 @@ public class VolumetricFogShader extends ShaderProgram {
         super.bindAttribute(1, "textureCoordinates");
     }
 
-    public void loadProjectionMatrix(Matrix4f matrix) {
-        super.loadMatrix(location_projectionMatrix, matrix);
+    /**
+     * 加载投影矩阵的逆, 由调用方在CPU上求逆, 片元着色器里不能用inverse()
+     */
+    public void loadInvProjectionMatrix(Matrix4f matrix) {
+        super.loadMatrix(location_invProjectionMatrix, matrix);
     }
 
-    public void loadViewMatrix(Matrix4f matrix) {
-        super.loadMatrix(location_viewMatrix, matrix);
+    /**
+     * 加载视图矩阵的逆, 由调用方在CPU上求逆, 片元着色器里不能用inverse()
+     */
+    public void loadInvViewMatrix(Matrix4f matrix) {
+        super.loadMatrix(location_invViewMatrix, matrix);
     }
 
     public void loadFogColor(Vector3f color) {

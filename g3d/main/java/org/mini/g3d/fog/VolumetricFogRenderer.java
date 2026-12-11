@@ -55,6 +55,9 @@ public class VolumetricFogRenderer {
     private float fogHeight = 0f;     // 云海平面高度
     private float fogDepthFade = 20f; // 低于云面溶入云中的垂直过渡深度
     private float time;
+    // 投影/视图矩阵的逆, 每帧在CPU上求逆后传给着色器
+    private final Matrix4f invProjectionMatrix = new Matrix4f();
+    private final Matrix4f invViewMatrix = new Matrix4f();
     Loader loader = new Loader();
 
     /**
@@ -145,8 +148,12 @@ public class VolumetricFogRenderer {
         fogFbo.begin();
 
         shader.start();
-        shader.loadProjectionMatrix(camera.getProjectionMatrix());
-        shader.loadViewMatrix(camera.getViewMatrix());
+        // 逆矩阵对全屏所有像素都一样, 每帧在CPU上求逆一次即可;
+        // 着色器里每像素调用inverse()在Intel核显的macOS驱动上慢到几秒一帧
+        Matrix4f.invert(camera.getProjectionMatrix(), invProjectionMatrix);
+        Matrix4f.invert(camera.getViewMatrix(), invViewMatrix);
+        shader.loadInvProjectionMatrix(invProjectionMatrix);
+        shader.loadInvViewMatrix(invViewMatrix);
         shader.loadFogColor(fogColor);
         shader.loadFogDensity(fogDensity);
         shader.loadFogArea(fogArea);
