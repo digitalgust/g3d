@@ -82,7 +82,8 @@ public class GLTFBufferView extends GLTFChildOfRootProperty {
      * @return Buffer filled with data this BufferView points to
      */
     ByteBuffer getData(int byteOffset, int byteLength) {
-        if (byteOffset + byteLength > this.byteLength) {
+        if (byteOffset < 0 || byteLength < 0 || byteOffset > this.byteLength - (long) byteLength ||
+                this.byteOffset < 0 || this.byteOffset > Integer.MAX_VALUE - byteOffset) {
             throw new BufferUnderflowException();
         }
         return getDataBuffer().getData(this.byteOffset + byteOffset, byteLength);

@@ -9,7 +9,6 @@ package org.mini.g3d.animation.gltf2.loader.data;
 import org.mini.util.SysLog;
 
 import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -348,17 +347,27 @@ public class GLTF extends GLTFProperty {
     static public ByteBuffer getDirectByteBuffer(String path) {//gust
         try {
             if (path.charAt(0) != '/') path = "/" + path;
-            InputStream is = GLTF.class.getResourceAsStream(path);
-            byte[] fb = new byte[is.available()];
-            int read = 0, cur = 0;
-            while ((cur = is.read(fb, read, fb.length - read)) >= 0) {
-                read += cur;
-                if (read == fb.length) break;
+            try (InputStream is = GLTF.class.getResourceAsStream(path)) {
+                if (is == null) return null;
+                // available() is only an estimate. A short read must not truncate a buffer.
+                byte[] data = new byte[is.available()];
+                int read = 0;
+                while (read < data.length) {
+                    int n = is.read(data, read, data.length - read);
+                    if (n < 0) return ByteBuffer.wrap(Arrays.copyOf(data, read)).order(ByteOrder.LITTLE_ENDIAN);
+                    read += n;
+                }
+                int extra = is.read();
+                if (extra >= 0) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    out.write(data);
+                    out.write(extra);
+                    byte[] chunk = new byte[8192];
+                    for (int n; (n = is.read(chunk)) >= 0; ) out.write(chunk, 0, n);
+                    data = out.toByteArray();
+                }
+                return ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
             }
-            ByteBuffer bb = ByteBuffer.wrap(fb);
-            bb.position(bb.limit());
-            bb.order(ByteOrder.LITTLE_ENDIAN);
-            return (ByteBuffer) bb;
         } catch (Exception e) { //Thrown by .map on a JarFileSystem entry
             //e.printStackTrace();
             SysLog.warn("G3D|Data load fail " + path);

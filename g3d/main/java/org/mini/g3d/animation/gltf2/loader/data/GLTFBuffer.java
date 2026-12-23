@@ -63,25 +63,18 @@ public class GLTFBuffer extends GLTFChildOfRootProperty {
      * @return java.nio.Buffer with relevant data
      */
     public ByteBuffer getData(int start, int length) {
-        if (start + length > this.byteLength) {
+        if (start < 0 || length < 0 || start > byteLength - (long) length) {
             throw new BufferUnderflowException();
         }
-        if (buffer == null) {
-            buffer = gltf.getBin();
+        ByteBuffer source = buffer != null ? buffer : gltf.getBin();
+        if (source == null || start > source.limit() - length) {
+            throw new BufferUnderflowException();
         }
-        //gust
-//    return buffer.slice(start, length).order(ByteOrder.LITTLE_ENDIAN);
-        int pos = buffer.position();
-        int limit = buffer.limit();
-        buffer.position(start);
-        buffer.limit(start + length);
-        ByteBuffer bb = buffer.slice().order(ByteOrder.LITTLE_ENDIAN);
-        buffer.position(pos);
-        buffer.limit(limit);
-
-        bb.position(0);
-        bb.limit(length);
-        return bb;
+        // Keep the shared cursor and mark intact, even for overlapping accessor reads.
+        ByteBuffer view = source.duplicate();
+        view.position(start);
+        view.limit(start + length);
+        return view.slice().order(ByteOrder.LITTLE_ENDIAN);
     }
 
     /**
@@ -100,7 +93,6 @@ public class GLTFBuffer extends GLTFChildOfRootProperty {
                 int len = uri.length() - offset;
                 byte[] b = javax.microedition.io.Base64.decode(uri, offset, len);
                 this.buffer = ByteBuffer.wrap(b);
-                this.buffer.position(this.buffer.limit());
                 this.buffer.order(ByteOrder.LITTLE_ENDIAN);
             } catch (Exception e) {
                 e.printStackTrace();
