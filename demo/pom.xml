@@ -41,12 +41,7 @@
                         </goals>             
                         <configuration>       
                             <target>
-                                <copy todir="${basedir}/../../miniJVM/binary/win_x64/apps/" overwrite="true">
-                                    <fileset dir="${project.build.directory}" erroronmissingdir="false">
-                                        <include name="${project.artifactId}.jar"/>
-                                    </fileset>
-                                </copy>
-                                <copy todir="${basedir}/../../miniJVM/binary/mac_arm64/apps/" overwrite="true">
+                                <copy todir="${basedir}/../../miniJVM/binary/apps/" overwrite="true">
                                     <fileset dir="${project.build.directory}" erroronmissingdir="false">
                                         <include name="${project.artifactId}.jar"/>
                                     </fileset>

@@ -22,6 +22,7 @@ import org.mini.util.SysLog;
 
 import java.io.*;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -35,6 +36,9 @@ public class ExportJointsKeyFrameMatrics extends GApplication {
     static final String EXT_MODEL_MAT = ".modelmat";
     static final String EXT_JOINT_MAT = ".jointmat";
 
+
+    // 旧缓存没有记录字节序，可能已按大端写入小端设备。
+    private static final String JOINT_CACHE_PREFIX = "v2-" + ByteOrder.nativeOrder() + ":";
 
     static class Token {
         int curKeyFrame;
@@ -68,10 +72,7 @@ public class ExportJointsKeyFrameMatrics extends GApplication {
         String appRoot = GCallBack.getInstance().getApplication().getSaveRoot();
         File file = new File(appRoot + "/" + jointfn);
 
-        if (file.exists()) {
-            loadMatricsFromFile(gltf, appRoot, gltffn);
-
-        } else {
+        if (!file.exists() || !loadMatricsFromFile(gltf, appRoot, gltffn)) {
 
             AnimatedModel model = new AnimatedModel(gltf);
 
@@ -116,23 +117,20 @@ public class ExportJointsKeyFrameMatrics extends GApplication {
         return gltf;
     }
 
-    static void loadMatricsFromFile(GLTF gltf, String appRoot, String fn) {
+    static boolean loadMatricsFromFile(GLTF gltf, String appRoot, String fn) {
         try {
-            FileInputStream fis = new FileInputStream(appRoot + "/" + fn + EXT_JOINT_MAT);
-            DataInputStream dis = new DataInputStream(fis);
-            dis.readUTF();//fileName
-            boolean usingHalfFloat = dis.readBoolean();
-            int imgW = dis.readInt();
-            byte[] b = new byte[imgW * imgW * 4 * (usingHalfFloat ? 2 : 4)];// RGBA 四分量
-            int dataLen = dis.readInt();
-            dis.readFully(b, 0, dataLen);
-            dis.close();
-            List<GLTFSkin> skins = gltf.getSkins();
-            if (!skins.isEmpty()) {
-                GLTFSkin skin = skins.get(0);
-                loadJointMatTexture(b, imgW, usingHalfFloat, skin);
+            boolean usingHalfFloat;
+            int imgW;
+            byte[] b;
+            try (DataInputStream in = new DataInputStream(new FileInputStream(appRoot + "/" + fn + EXT_JOINT_MAT))) {
+                if (!(JOINT_CACHE_PREFIX + gltf.getSource()).equals(in.readUTF())) return false;
+                usingHalfFloat = in.readBoolean();
+                imgW = in.readInt();
+                b = new byte[imgW * imgW * 4 * (usingHalfFloat ? 2 : 4)];
+                int dataLen = in.readInt();
+                if (dataLen <= 0 || dataLen > b.length) return false;
+                in.readFully(b, 0, dataLen);
             }
-
             List<GLTFMesh> meshes = gltf.getMeshes();
             for (int i = 0, imax = meshes.size(); i < imax; i++) {
                 GLTFMesh mesh = meshes.get(i);
@@ -142,35 +140,42 @@ public class ExportJointsKeyFrameMatrics extends GApplication {
                     continue;
                 }
                 mname = fixFileName(mname);
-                fis = new FileInputStream(appRoot + "/" + fn + "_" + mname + EXT_MODEL_MAT);
-                dis = new DataInputStream(fis);
-                List<GLTFMeshPrimitive> primitives = mesh.getPrimitives();
-                int primSize = dis.readInt();
-                if (primitives.size() != primSize) {
-                    SysLog.info("G3D|primtives changed in :" + gltf.getSource() + " mesh: " + mesh.getName());
-                }
-                for (int j = 0; j < primitives.size(); j++) {
-                    GLTFMeshPrimitive gmp = primitives.get(j);
-                    int matCnt = dis.readInt();
-                    if (matCnt < 0) {
-                        continue;
+                String modelPath = appRoot + "/" + fn + "_" + mname + EXT_MODEL_MAT;
+                try (DataInputStream dis = new DataInputStream(new FileInputStream(modelPath))) {
+                    List<GLTFMeshPrimitive> primitives = mesh.getPrimitives();
+                    int primSize = dis.readInt();
+                    if (primitives.size() != primSize) {
+                        SysLog.info("G3D|primtives changed in :" + gltf.getSource() + " mesh: " + mesh.getName());
                     }
-                    Matrix4f[] mats = new Matrix4f[matCnt];
-                    gmp.setModelMatrics(mats);
-                    for (int k = 0; k < mats.length; k++) {
-                        Matrix4f ma = new Matrix4f();
-                        mats[k] = ma;
-                        for (int m = 0; m < ma.mat.length; m++) {
-                            ma.mat[m] = dis.readFloat();
+                    for (int j = 0; j < primitives.size(); j++) {
+                        GLTFMeshPrimitive gmp = primitives.get(j);
+                        int matCnt = dis.readInt();
+                        if (matCnt < 0) {
+                            continue;
                         }
-                    }
+                        Matrix4f[] mats = new Matrix4f[matCnt];
+                        gmp.setModelMatrics(mats);
+                        for (int k = 0; k < mats.length; k++) {
+                            Matrix4f ma = new Matrix4f();
+                            mats[k] = ma;
+                            for (int m = 0; m < ma.mat.length; m++) {
+                                ma.mat[m] = dis.readFloat();
+                            }
+                        }
 
+                    }
                 }
-                fis.close();
             }
-            //SysLog.info("G3D|GLTF joints keyframe and model matrics load success :" + gltf.getSource());
+            List<GLTFSkin> skins = gltf.getSkins();
+            if (!skins.isEmpty()) {
+                GLTFSkin skin = skins.get(0);
+                loadJointMatTexture(b, imgW, usingHalfFloat, skin);
+            }
+
+            return true;
         } catch (IOException e) {
-            e.printStackTrace();
+            SysLog.warn("G3D|Rebuilding incomplete matrix cache " + fn);
+            return false;
         }
     }
 
@@ -195,7 +200,8 @@ public class ExportJointsKeyFrameMatrics extends GApplication {
                         imgW <<= 1;
                     }
                     int bytesPerPixel = 4 * (usingHalfFloat ? 2 : 4);//每像素n浮点，每浮点4字节(半浮点2字节)
-                    ByteBuffer imgData = ByteBuffer.allocateDirect(imgW * imgW * bytesPerPixel);
+                    // OpenGL 直接按本机字节序读取浮点纹理。
+                    ByteBuffer imgData = ByteBuffer.allocate(imgW * imgW * bytesPerPixel).order(ByteOrder.nativeOrder());
                     float min = Float.MAX_VALUE;
                     float max = Float.MIN_VALUE;
                     for (int i = 0; i < keyFramesMats.length; i++) {
@@ -231,7 +237,7 @@ public class ExportJointsKeyFrameMatrics extends GApplication {
                     try {
                         FileOutputStream fos = new FileOutputStream(appRoot + "/" + fn + EXT_JOINT_MAT);
                         DataOutputStream dos = new DataOutputStream(fos);
-                        dos.writeUTF(gltf.getSource());
+                        dos.writeUTF(JOINT_CACHE_PREFIX + gltf.getSource());
                         dos.writeBoolean(usingHalfFloat);
                         dos.writeInt(imgW);
                         dos.writeInt(imgData.position());
@@ -358,7 +364,7 @@ public class ExportJointsKeyFrameMatrics extends GApplication {
         if (gmp != null) {
             {
                 Matrix4f[] modelMatrics = gmp.getModelMatrics();
-                if (modelMatrics == null) {
+                if (modelMatrics == null || modelMatrics.length != token.totalKeyFrames) {
                     modelMatrics = new Matrix4f[token.totalKeyFrames];
                     gmp.setModelMatrics(modelMatrics);
                 }
