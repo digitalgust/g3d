@@ -7,7 +7,8 @@
 //animation.glsl/////////
 
 const int MAX_INSTANCED_SIZE = 100;
-uniform ivec2 u_InstanceFrames[MAX_INSTANCED_SIZE]; // animation frame and texture grid frame
+// Keep one full vector per instance for Adreno 610. xy = pose and atlas frames, zw = padding.
+uniform ivec4 u_InstanceFrames[MAX_INSTANCED_SIZE];
 uniform int u_TextureGridSize;
 flat out vec2 v_AtlasOffset;
 

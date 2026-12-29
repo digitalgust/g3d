@@ -57,6 +57,24 @@ public final class CharacterShadows {
         detailed.add(i, model);
     }
 
+    // Unlit characters do not sample scenery depth, so their proxies can share that map.
+    public void renderProxies(Scene scene, ShadowMappingRenderer simple) {
+        try {
+            for (Iterator<AnimatedModel> it = scene.getAnimatedModelsIterator(); it.hasNext();) {
+                AnimatedModel model = it.next();
+                if (model.getShadowNode() != null) addProxy(model);
+            }
+            if (!proxies.isEmpty()) simple.renderProxies(proxies);
+        } finally {
+            releaseProxies();
+        }
+    }
+
+    private void releaseProxies() {
+        for (List<Entity> batch : proxies.values()) G3dUtil.putCachedList(batch);
+        proxies.clear();
+    }
+
     public ShadowMappingFrameBuffer render(Scene scene, ShadowMappingRenderer simple, AnimatedModelRenderer animated) {
         Entity target = scene.getCamera().getLookatTarget();
         Vector3f focus = target == null ? scene.getCamera().getPosition() : target.getPosition();
@@ -119,8 +137,7 @@ public final class CharacterShadows {
         } finally {
             map.end();
             detailed.clear();
-            for (List<Entity> batch : proxies.values()) G3dUtil.putCachedList(batch);
-            proxies.clear();
+            releaseProxies();
         }
         return map;
     }

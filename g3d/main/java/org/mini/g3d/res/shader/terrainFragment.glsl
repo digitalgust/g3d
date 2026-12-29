@@ -33,8 +33,16 @@ uniform sampler2D rNormal;
 uniform sampler2D gNormal;
 uniform sampler2D bNormal;
 uniform vec4 layers[4]; // roughness, metallic, emission, map format (0 absent, 1 RGB, 2 packed)
+#ifdef LEGACY_SURFACE
+const float normalStrength = 0.0;
+const bool useBrdf = false;
+#elif defined(PACKED_TERRAIN)
+uniform float normalStrength;
+const bool useBrdf = true;
+#else
 uniform float normalStrength;
 uniform bool useBrdf;
+#endif
 uniform sampler2D blendMap;
 uniform sampler2DShadow shadowMap;
 uniform sampler2DShadow characterMap;
@@ -122,11 +130,18 @@ void main(void) {
     backTextureAmount /= weightSum;
     vec2 tiledCoords = pass_textureCoordinates * 16.0;//tile size
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
+#ifdef LEGACY_SURFACE
+    s.colour = texture(backgroundTexture, tiledCoords).rgb * backTextureAmount
+             + texture(rTexture, tiledCoords).rgb * weights.r
+             + texture(gTexture, tiledCoords).rgb * weights.g
+             + texture(bTexture, tiledCoords).rgb * weights.b;
+#else
     addLayer(s, texture(backgroundTexture, tiledCoords).rgb, backgroundNormal,
              tiledCoords, layers[0], backTextureAmount, useBrdf);
     addLayer(s, texture(rTexture, tiledCoords).rgb, rNormal, tiledCoords, layers[1], weights.r, useBrdf);
     addLayer(s, texture(gTexture, tiledCoords).rgb, gNormal, tiledCoords, layers[2], weights.g, useBrdf);
     addLayer(s, texture(bTexture, tiledCoords).rgb, bNormal, tiledCoords, layers[3], weights.b, useBrdf);
+#endif
     float variation = terrainNoise(pass_pos.xz * 0.12);
     s.colour *= mix(vec3(0.94, 0.95, 0.93), vec3(1.04, 1.025, 0.99), variation);
 
@@ -142,7 +157,9 @@ void main(void) {
     } else {
         out_Color = vec4(shadeLegacy(s.colour, unitNormal, unitVectorToCamera, ambientTint, hemisphere, shadow_visibility), 1.0);
     }
+#ifndef LEGACY_SURFACE
     out_Color.rgb *= characterVisibility();
+#endif
     out_Color = mix(vec4(skyColour, 1.0), out_Color, visibility);
     float terrainOpacity = pass_alpha;
     if (cutawaySettings.x > 0.5) {

@@ -159,6 +159,10 @@ public class ShadowMappingRenderer extends AbstractRenderer {
         renderBatches(scene.getEntitieMap(), depthMVP);
     }
 
+    void renderProxies(Map<TexturedModel, List<Entity>> proxies) {
+        renderBatches(proxies, depthMVP);
+    }
+
     void renderBatches(Map<TexturedModel, List<Entity>> entities, Matrix4f lightVP) {
         shadowMappingShader.start();
         shadowMappingShader.loadDepthMVP(lightVP);

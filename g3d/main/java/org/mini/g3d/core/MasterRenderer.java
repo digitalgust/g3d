@@ -157,13 +157,16 @@ public class MasterRenderer extends AbstractRenderer {
 
         scene.setShadowRender(true);
         try {
+            boolean pbr = scene.isPbrEnabled();
             shadowMappingFbo.begin();
             try {
                 shadowMappingRenderer.render(scene);
+                if (!pbr) characterShadows.renderProxies(scene, shadowMappingRenderer);
             } finally {
                 shadowMappingFbo.end();
             }
-            terrainRenderer.setCharacterMap(characterShadows.render(scene, shadowMappingRenderer, animatedModelRenderer));
+            terrainRenderer.setCharacterMap(pbr
+                    ? characterShadows.render(scene, shadowMappingRenderer, animatedModelRenderer) : null);
         } finally {
             scene.setShadowRender(false);
         }

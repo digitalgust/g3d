@@ -8,14 +8,25 @@ public class TerrainTexturePack {
     private TerrainTexture bTexture;
     private float normalStrength = 1f;
     private boolean brdfEnabled;
+    private final boolean allPacked;
 
     public TerrainTexturePack(TerrainTexture backgroundTexture, TerrainTexture rTexture, TerrainTexture gTexture, TerrainTexture bTexture) {
         this.backgroundTexture = backgroundTexture;
         this.rTexture = rTexture;
         this.gTexture = gTexture;
         this.bTexture = bTexture;
+        allPacked = hasPackedMap(backgroundTexture) && hasPackedMap(rTexture)
+                && hasPackedMap(gTexture) && hasPackedMap(bTexture);
         brdfEnabled = backgroundTexture.getMaterial() != null || rTexture.getMaterial() != null
                 || gTexture.getMaterial() != null || bTexture.getMaterial() != null;
+    }
+
+    private static boolean hasPackedMap(TerrainTexture texture) {
+        return texture.isPacked() && texture.getNormalMapID() != 0;
+    }
+
+    boolean usePackedShader() {
+        return allPacked && brdfEnabled;
     }
 
     public TerrainTexture getBackgroundTexture() {

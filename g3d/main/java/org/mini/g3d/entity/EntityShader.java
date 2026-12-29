@@ -44,7 +44,11 @@ public class EntityShader extends ShaderProgram {
     Vector3f defaultLightAttenuation = new Vector3f(1, 0, 0);
 
     public EntityShader() {
-        super(VERTEX_FILE, FRAGMENT_FILE);
+        this(true);
+    }
+
+    EntityShader(boolean pbr) {
+        super(VERTEX_FILE, FRAGMENT_FILE, LOAD_FROM_JAR, pbr ? "" : "#define LEGACY_SURFACE");
         start();
         loadInt(getUniformLocation("materialMap"), 1);
         stop();

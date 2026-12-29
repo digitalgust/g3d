@@ -69,7 +69,7 @@ public class AnimatedModelRenderer extends AbstractRenderer {
     }
 
     static Matrix4f[] modelMatrics = new Matrix4f[AnimatedShader.MAX_INSTANCED_SIZE];
-    private static final int[] instanceFrames = new int[AnimatedShader.MAX_INSTANCED_SIZE * 2];
+    private static final int[] instanceFrames = new int[AnimatedShader.MAX_INSTANCED_SIZE * AnimatedShader.INSTANCE_FRAME_STRIDE];
 
 
     // 合批 RenderMeshPrimitive 时，
@@ -250,10 +250,11 @@ public class AnimatedModelRenderer extends AbstractRenderer {
 
         for (int i = 0; i < rmps.size(); i++) {
             rmp = rmps.get(i);
-            instanceFrames[i * 2] = rmp.getAnimatedModel().getCurKeyFrame();
-            instanceFrames[i * 2 + 1] = rmp.getAnimatedModel().getTextureFrameIndex();
+            int offset = i * AnimatedShader.INSTANCE_FRAME_STRIDE;
+            int curFK = rmp.getAnimatedModel().getCurKeyFrame();
+            instanceFrames[offset] = curFK;
+            instanceFrames[offset + 1] = rmp.getAnimatedModel().getTextureFrameIndex();
             if (rmp.getModelMatrics() != null) {
-                int curFK = instanceFrames[i * 2];
                 if (curFK >= 0 && curFK < rmp.getModelMatrics().length) {//有效性检查
                     //用世界变换矩阵 * 模型矩阵当前帧的矩阵，得到最终结果
                     Matrix4f modelMat = rmp.getModelMatrics()[curFK];

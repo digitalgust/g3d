@@ -35,7 +35,10 @@ public abstract class ShaderProgram {
      * @param loadFromFile
      */
     public ShaderProgram(String vertexFile, String fragmentFile, int loadFromFile) {
-        long start = System.currentTimeMillis();
+        this(vertexFile, fragmentFile, loadFromFile, "");
+    }
+
+    protected ShaderProgram(String vertexFile, String fragmentFile, int loadFromFile, String fragmentDefines) {
         if (loadFromFile == LOAD_FROM_FILE) {
             String vcontent = GToolkit.readFileFromFileAsString(vertexFile, "utf-8");
             int vertexShaderID = loadShaderContents(vcontent, vertexFile, GL_VERTEX_SHADER);
@@ -46,6 +49,10 @@ public abstract class ShaderProgram {
             String vcontent = GToolkit.readFileFromJarAsString(vertexFile, "utf-8");
             int vertexShaderID = loadShaderContents(vcontent, vertexFile, GL_VERTEX_SHADER);
             String fcontent = GToolkit.readFileFromJarAsString(fragmentFile, "utf-8");
+            if (!fragmentDefines.isEmpty()) {
+                int start = fcontent.indexOf('\n') + 1; // keep #version first
+                fcontent = fcontent.substring(0, start) + fragmentDefines + "\n" + fcontent.substring(start);
+            }
             int fragmentShaderID = loadShaderContents(fcontent, fragmentFile, GL_FRAGMENT_SHADER);
             link(vertexShaderID, fragmentShaderID);
         } else if (loadFromFile == LOAD_FROM_CONTENT) {
@@ -53,7 +60,6 @@ public abstract class ShaderProgram {
             int fragmentShaderID = loadShaderContents(fragmentFile, "fragmentfile", GL_FRAGMENT_SHADER);
             link(vertexShaderID, fragmentShaderID);
         }
-//        SysLog.info("G3D|init shader " + programID + " time:" + (System.currentTimeMillis() - start));
     }
 
     /**

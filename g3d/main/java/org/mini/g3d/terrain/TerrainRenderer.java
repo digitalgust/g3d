@@ -15,7 +15,10 @@ import static org.mini.gl.GL.*;
 
 public class TerrainRenderer extends AbstractRenderer {
 
-    private TerrainShader shader = new TerrainShader();
+    private final TerrainShader materialShader = new TerrainShader();
+    private final TerrainShader legacyShader = new TerrainShader("#define LEGACY_SURFACE");
+    private final TerrainShader packedShader = new TerrainShader("#define PACKED_TERRAIN");
+    private TerrainShader shader;
 
     ShadowMappingFrameBuffer shadowMappingFbo;
     private ShadowMappingFrameBuffer characterMap;
@@ -38,6 +41,12 @@ public class TerrainRenderer extends AbstractRenderer {
     public TerrainRenderer(ShadowMappingFrameBuffer shadowMappingFbo) {
 
         this.shadowMappingFbo = shadowMappingFbo;
+        connectTextures(materialShader);
+        connectTextures(legacyShader);
+        connectTextures(packedShader);
+    }
+
+    private void connectTextures(TerrainShader shader) {
         shader.start();
         shader.connectTextureUnits();
         shader.stop();
@@ -50,13 +59,17 @@ public class TerrainRenderer extends AbstractRenderer {
     public void render(Scene scene, boolean mainPass) {
         if (scene.getTerrain() == null) return;
 
+        boolean pbr = scene.isPbrEnabled();
+        Terrain terrain = scene.getTerrain();
+        if (!pbr) shader = legacyShader;
+        else shader = terrain.getTexturePack().usePackedShader() ? packedShader : materialShader;
         shader.start();
-        shader.loadMapLighting(scene);
-        if (characterMap != null) {
+        if (pbr) shader.loadMapLighting(scene);
+        if (pbr && characterMap != null) {
             glActiveTexture(GL_TEXTURE5);
             glBindTexture(GL_TEXTURE_2D, characterMap.getShadowMappingTexture());
             shader.loadCharacterShadow(characterMap.getDepthBiasMVP(), 0.35f + 0.17f * scene.getDayAndNight().getNightFactor());
-        } else {
+        } else if (pbr) {
             shader.loadCharacterShadow(null, 0f);
         }
         shader.loadSkyColour(scene.getFogColor());
@@ -78,9 +91,8 @@ public class TerrainRenderer extends AbstractRenderer {
         }
         shader.loadCutaway(cutawayTarget, cutawaySettings);
 
-        Terrain terrain = scene.getTerrain();
-        //for(){
-        prepareTerrain(terrain, scene.isPbrEnabled());
+
+        prepareTerrain(terrain, pbr);
         loadModelMatrix(terrain);
         loadDepthBiasMPVMatrix(terrain);
 
@@ -125,23 +137,34 @@ public class TerrainRenderer extends AbstractRenderer {
             glBindTexture(GL_TEXTURE_2D, shadowMappingFbo.getShadowMappingTexture());
         }
 
-        shader.loadMaterialSettings(texturePack, enabled);
-        bindLayer(0, texturePack.getBackgroundTexture(), texturePack, enabled);
-        bindLayer(1, texturePack.getrTexture(), texturePack, enabled);
-        bindLayer(2, texturePack.getgTexture(), texturePack, enabled);
-        bindLayer(3, texturePack.getbTexture(), texturePack, enabled);
+        if (!enabled) {
+            glActiveTexture(GL_TEXTURE0);
+            return;
+        }
+        shader.loadMaterialSettings(texturePack, true);
+        bindLayer(0, texturePack.getBackgroundTexture(), texturePack);
+        bindLayer(1, texturePack.getrTexture(), texturePack);
+        bindLayer(2, texturePack.getgTexture(), texturePack);
+        bindLayer(3, texturePack.getbTexture(), texturePack);
         glActiveTexture(GL_TEXTURE0);
     }
 
-    private void bindLayer(int index, TerrainTexture texture, TerrainTexturePack pack, boolean enabled) {
+    private void bindLayer(int index, TerrainTexture texture, TerrainTexturePack pack) {
         // Packed maps still supply roughness and AO when the normal strength is zero.
-        boolean sample = enabled && texture.getNormalMapID() != 0 && (pack.getNormalStrength() > 0f
+        boolean sample = texture.getNormalMapID() != 0 && (pack.getNormalStrength() > 0f
                 || (pack.isBrdfEnabled() && texture.isPacked()));
         if (sample) {
             glActiveTexture(GL_TEXTURE7 + index);
             glBindTexture(GL_TEXTURE_2D, texture.getNormalMapID());
         }
         shader.loadLayer(index, texture, sample);
+    }
+
+    @Override
+    public void cleanUp() {
+        materialShader.cleanUp();
+        legacyShader.cleanUp();
+        packedShader.cleanUp();
     }
 
     private void unbindTexturedModel() {

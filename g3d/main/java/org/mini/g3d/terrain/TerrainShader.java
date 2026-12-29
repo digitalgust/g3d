@@ -56,7 +56,11 @@ public class TerrainShader extends ShaderProgram {
     Vector3f defLightAttenuation = new Vector3f(1, 0, 0);
 
     public TerrainShader() {
-        super(VERTEX_FILE, FRAGMENT_FILE);
+        this("");
+    }
+
+    TerrainShader(String defines) {
+        super(VERTEX_FILE, FRAGMENT_FILE, LOAD_FROM_JAR, defines);
     }
 
     protected String preProcessShader(String shader, int type) {

@@ -27,6 +27,8 @@ import static org.mini.gl.GL.*;
 public class AnimatedShader extends org.mini.g3d.core.ShaderProgram {
     //for drawElementsInstanced
     public static final int MAX_INSTANCED_SIZE = 100;
+    // Adreno 610 动态索引 ivec2 数组时相邻实例会读到同一帧，改用完整的 ivec4。
+    public static final int INSTANCE_FRAME_STRIDE = 4;
 
 
 //    private Map<String, UniformData> uniforms = new HashMap<>();
@@ -260,7 +262,10 @@ public class AnimatedShader extends org.mini.g3d.core.ShaderProgram {
     }
 
     public void loadInstanceFrames(int[] frames, int count) {
-        glUniform2iv(location_instanceFrames, count, frames, 0);
+        if (count < 0 || count > MAX_INSTANCED_SIZE || frames.length < count * INSTANCE_FRAME_STRIDE) {
+            throw new IllegalArgumentException("Invalid instance frame buffer size");
+        }
+        glUniform4iv(location_instanceFrames, count, frames, 0);
     }
 
     public void load_u_TextureGridSize(int gridSize) {

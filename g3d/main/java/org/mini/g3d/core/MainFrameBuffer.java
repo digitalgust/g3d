@@ -8,8 +8,11 @@ public class MainFrameBuffer extends GLFrameBuffer {
     public static int triangles = 0;
 
     public MainFrameBuffer(int w, int h) {
-        super(w, h);
+        this(w, h, 2f);
+    }
 
+    public MainFrameBuffer(int w, int h, float scale) {
+        super(w, h, scale);
     }
 
     @Override

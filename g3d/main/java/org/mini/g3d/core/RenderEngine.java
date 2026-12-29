@@ -17,6 +17,8 @@ public class RenderEngine {
     MasterRenderer masterRenderer;
 
     MainFrameBuffer mainFbo;
+    private float renderScale = 2f;
+    private int logicalWidth, logicalHeight;
     ShadowMappingFrameBuffer shadowMappingFbo;
     WaterFrameBuffers waterFbos;
 
@@ -42,13 +44,15 @@ public class RenderEngine {
 
     public void gl_init(float w, float h) {
 
-        DisplayManager.createDisplay((int) w, (int) h);
+        logicalWidth = (int) w;
+        logicalHeight = (int) h;
+        DisplayManager.createDisplay(logicalWidth, logicalHeight);
         int smSize = 2048;
         shadowMappingFbo = new ShadowMappingFrameBuffer(smSize, smSize);
         shadowMappingFbo.gl_init();
         GLUtil.checkGlError("Game glinit 0.3");
 
-        mainFbo = new MainFrameBuffer((int) w, (int) h);
+        mainFbo = new MainFrameBuffer(logicalWidth, logicalHeight, renderScale);
         mainFbo.gl_init();
         GLUtil.checkGlError("Game glinit 0.5");
 
@@ -58,18 +62,36 @@ public class RenderEngine {
         masterRenderer = new MasterRenderer(mainFbo, shadowMappingFbo, waterFbos);
     }
 
+    /** Call on the GL thread between frames. Camera and picking stay in logical coordinates. */
+    public boolean setRenderScale(float scale) {
+        if (!(scale > 0f) || Float.isInfinite(scale)) throw new IllegalArgumentException("Invalid render scale");
+        if (renderScale == scale) return false;
+        if (mainFbo != null) resizeMainBuffer(logicalWidth, logicalHeight, scale);
+        renderScale = scale;
+        return mainFbo != null;
+    }
+
     public void onScreenReSize(int w, int h) {
-        if (mainFbo == null) {
-            return;
+        if (mainFbo == null || w <= 0 || h <= 0) return;
+        resizeMainBuffer(w, h, renderScale);
+        logicalWidth = w;
+        logicalHeight = h;
+        DisplayManager.createDisplay(w, h);
+    }
+
+    private void resizeMainBuffer(int w, int h, float scale) {
+        int[] previous = new int[1];
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, previous, 0);
+        try {
+            MainFrameBuffer next = new MainFrameBuffer(w, h, scale);
+            next.gl_init();
+            MainFrameBuffer old = mainFbo;
+            mainFbo = next;
+            masterRenderer.mainFbo = next;
+            old.delete();
+        } finally {
+            glBindFramebuffer(GL_FRAMEBUFFER, previous[0]);
         }
-        DisplayManager.createDisplay((int) w, (int) h);
-        // 显式释放旧 FBO 的 GL 句柄，避免依赖 finalize()。
-        // 若不在这里 delete()，旧对象只能靠 GC 触发 finalize() 回收，
-        // 而新 MainFrameBuffer 分配时 GL 驱动可能复用刚被 GC 删除的 id，
-        // 造成新旧 FBO 句柄冲突。
-        mainFbo.delete();
-        mainFbo = new MainFrameBuffer(w, h);
-        mainFbo.gl_init();
     }
 
     private boolean cleanedUp = false;

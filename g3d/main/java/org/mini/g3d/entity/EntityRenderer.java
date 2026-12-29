@@ -22,7 +22,9 @@ public class EntityRenderer extends AbstractRenderer {
 
     private boolean pbrEnabled;
     private float nightFactor;
-    private EntityShader shader = new EntityShader();
+    private final EntityShader materialShader = new EntityShader();
+    private final EntityShader legacyShader = new EntityShader(false);
+    private EntityShader shader;
     private static final int MAX_INSTANCES = 5000; // 最大实例数量
     private int instanceVBO; // 实例化顶点缓冲区对象ID
     private FloatBuffer instanceBuffer; // 实例化数据缓冲区
@@ -70,17 +72,17 @@ public class EntityRenderer extends AbstractRenderer {
     }
 
     private void renderPass(Scene scene, boolean transparent) {
+        pbrEnabled = scene.isPbrEnabled();
+        shader = pbrEnabled ? materialShader : legacyShader;
         shader.start();
-        shader.loadMapLighting(scene);
+        if (pbrEnabled) shader.loadMapLighting(scene);
         shader.loadSkyColour(scene.getFogColor());
         shader.loadLights(scene.getLightIterator());
         shader.loadViewMatrix(scene.getCamera());
         shader.loadProjectionMatrix(scene.getCamera().getProjectionMatrix());
         shader.loadTransparencyDistance(scene.getCamera().getDistanceFromTarget() - 1f);
         shader.loadTransparentPass(transparent);
-        pbrEnabled = scene.isPbrEnabled();
         if (pbrEnabled) nightFactor = scene.getDayAndNight().getNightFactor();
-        else shader.loadMaterial(null, 0f);
         glEnable(GL_DEPTH_TEST);
         glDepthMask(transparent ? GL_FALSE : GL_TRUE);
         if (transparent) {
@@ -232,6 +234,14 @@ public class EntityRenderer extends AbstractRenderer {
         }
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texture.getID());
+    }
+
+    @Override
+    public void cleanUp() {
+        materialShader.cleanUp();
+        legacyShader.cleanUp();
+        glDeleteBuffers(1, vboIds, 0);
+        vboIds[0] = 0;
     }
 
     private void unbindTexturedModel() {

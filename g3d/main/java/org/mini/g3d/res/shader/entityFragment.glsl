@@ -18,7 +18,11 @@ out vec4 out_Color;
 
 uniform sampler2D modelTexture;
 uniform sampler2D materialMap;
+#ifdef LEGACY_SURFACE
+const vec4 material = vec4(0.0);
+#else
 uniform vec4 material; // roughness, metallic, emission, map format
+#endif
 uniform vec2 trimParams; // secondary material roughness and metallic
 uniform vec3 tileParams; // tile roughness, metallic, night factor
 uniform vec3 lightPosition[MAX_LIGHT];

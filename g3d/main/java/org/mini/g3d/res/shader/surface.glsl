@@ -15,11 +15,15 @@ float addLayer(inout Surface s, vec3 colour, sampler2D normalMap, vec2 uv, vec4 
     float roughness = params.x;
     float ao = 1.0;
     float blue = 1.0;
-    // Branches depend only on uniforms so texture() can select mip levels normally.
-    if (params.w > 0.5) {
+#ifdef PACKED_TERRAIN
+    const float format = 2.0;
+#else
+    float format = params.w;
+#endif
+    if (format > 0.5) {
         vec4 data = texture(normalMap, uv);
         n.xy = (data.rg * 255.0 - 128.0) / 127.0;
-        if (params.w > 1.5) {
+        if (format > 1.5) {
             n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0001));
             blue = data.b;
             roughness += (blue * 255.0 - 128.0) / 510.0;
@@ -101,8 +105,12 @@ vec3 shadeLegacy(vec3 albedo, vec3 unitNormal, vec3 unitVectorToCamera, vec3 amb
                  float hemisphere, float shadow_visibility) {
     vec3 totalDiffuse = ambientTint * (0.26 + 0.10 * hemisphere)
         * max(lightColour[0], vec3(0.18));
+#ifdef LEGACY_SURFACE
+    vec3 totalSpecular = vec3(0.0);
+#else
     shadow_visibility *= cloudTransmission(pass_pos);
     vec3 totalSpecular = mapLight(pass_pos, unitNormal, unitVectorToCamera, albedo, vec3(0.04), 0.85);
+#endif
 
     for (int i = 0;i < MAX_LIGHT; i++) {
         if (!any(greaterThan(lightColour[i], vec3(0.0)))) continue;
