@@ -3,6 +3,22 @@ package org.mini.g3d.core.textures;
 public class Texture {
 
 	private int textureID;
+	private int materialMapID;
+	private SurfaceMaterials.Layer material;
+
+	/** RGBA map with tangent normal XY, roughness offset and ambient occlusion. */
+	public void setMaterial(int mapID, SurfaceMaterials.Layer layer) {
+		materialMapID = mapID;
+		material = layer;
+	}
+
+	public int getMaterialMapID() {
+		return materialMapID;
+	}
+
+	public SurfaceMaterials.Layer getMaterial() {
+		return material;
+	}
 	
 	private float shineDamper = 1;
 	private float reflectivity = 0;

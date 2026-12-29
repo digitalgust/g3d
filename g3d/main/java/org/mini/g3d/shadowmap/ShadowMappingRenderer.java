@@ -156,15 +156,15 @@ public class ShadowMappingRenderer extends AbstractRenderer {
 
     public void render(Scene scene) {
         updateDepthMVP(scene);
-        shadowMappingShader.start();
-        
-        // 加载深度MVP矩阵，这个现在只需要加载一次
-        shadowMappingShader.loadDepthMVP(depthMVP);
+        renderBatches(scene.getEntitieMap(), depthMVP);
+    }
 
-        Map<TexturedModel, List<Entity>> entities = scene.getEntitieMap();
+    void renderBatches(Map<TexturedModel, List<Entity>> entities, Matrix4f lightVP) {
+        shadowMappingShader.start();
+        shadowMappingShader.loadDepthMVP(lightVP);
         entities.forEach((texturedModel, batch) -> {
             //multithread , if scene.clear() may batch is null
-            if (texturedModel == null || batch == null) {
+            if (texturedModel == null || batch == null || batch.isEmpty()) {
                 return;
             }
             RawModel rawModel = texturedModel.getRawModel();
@@ -207,6 +207,13 @@ public class ShadowMappingRenderer extends AbstractRenderer {
             glBindVertexArray(0);
         });
         shadowMappingShader.stop();
+    }
+
+    @Override
+    public void cleanUp() {
+        shadowMappingShader.cleanUp();
+        glDeleteBuffers(1, vboIds, 0);
+        vboIds[0] = 0;
     }
 
     public void reset() {

@@ -6,11 +6,9 @@ import org.mini.g3d.core.ShaderProgram;
 import org.mini.g3d.core.vector.Matrix4f;
 import org.mini.g3d.core.vector.Vector3f;
 import org.mini.g3d.core.vector.Vector4f;
-import org.mini.g3d.entity.Entity;
 import org.mini.g3d.entity.EntityShader;
 
 import java.util.Iterator;
-import java.util.List;
 
 import static org.mini.g3d.entity.EntityShader.MAX_LIGHTS;
 
@@ -33,11 +31,20 @@ public class TerrainShader extends ShaderProgram {
     private int location_rTexture;
     private int location_gTexture;
     private int location_bTexture;
+    private int location_backgroundNormal;
+    private int location_rNormal;
+    private int location_gNormal;
+    private int location_bNormal;
+    private int location_normalStrength;
+    private int location_useBrdf;
+    private int[] location_layer;
+    private final Vector4f layerParams = new Vector4f();
+    private final TerrainMaterials.Layer defaultLayer = new TerrainMaterials.Layer();
     private int location_blendMap;
     private int location_shadowMap;
+    private int characterMap, characterMatrix, characterStrength;
     private int location_cameraPosition;
     private int location_lightPos;
-    private int location_noiseTexture;
     private int location_itime;
     private int location_transparencyDistance;
     private int location_cutawayTarget;
@@ -53,7 +60,7 @@ public class TerrainShader extends ShaderProgram {
     }
 
     protected String preProcessShader(String shader, int type) {
-        return EntityShader.defineMaxLights(shader);
+        return EntityShader.prepareSurfaceShader(shader);
     }
 
     protected void bindAttributes() {
@@ -75,11 +82,23 @@ public class TerrainShader extends ShaderProgram {
         location_rTexture = super.getUniformLocation("rTexture");
         location_gTexture = super.getUniformLocation("gTexture");
         location_bTexture = super.getUniformLocation("bTexture");
+        location_backgroundNormal = getUniformLocation("backgroundNormal");
+        location_rNormal = getUniformLocation("rNormal");
+        location_gNormal = getUniformLocation("gNormal");
+        location_bNormal = getUniformLocation("bNormal");
+        location_normalStrength = getUniformLocation("normalStrength");
+        location_useBrdf = getUniformLocation("useBrdf");
+        location_layer = new int[4];
+        for (int i = 0; i < location_layer.length; i++) {
+            location_layer[i] = getUniformLocation("layers[" + i + "]");
+        }
         location_blendMap = super.getUniformLocation("blendMap");
         location_shadowMap = super.getUniformLocation("shadowMap");
+        characterMap = getUniformLocation("characterMap");
+        characterMatrix = getUniformLocation("characterMatrix");
+        characterStrength = getUniformLocation("characterStrength");
         location_cameraPosition = getUniformLocation("cameraPos");
         location_lightPos = getUniformLocation("lightPos");
-        location_noiseTexture = getUniformLocation("noisetex");
         location_itime = getUniformLocation("itime");
         location_transparencyDistance = getUniformLocation("transparencyDistance");
         location_cutawayTarget = getUniformLocation("cutawayTarget");
@@ -102,8 +121,30 @@ public class TerrainShader extends ShaderProgram {
         super.loadInt(location_gTexture, 2);
         super.loadInt(location_bTexture, 3);
         super.loadInt(location_blendMap, 4);
-        super.loadInt(location_noiseTexture, 5);
+        super.loadInt(characterMap, 5);
         super.loadInt(location_shadowMap, 6);
+        super.loadInt(location_backgroundNormal, 7);
+        super.loadInt(location_rNormal, 8);
+        super.loadInt(location_gNormal, 9);
+        super.loadInt(location_bNormal, 10);
+    }
+
+    public void loadCharacterShadow(Matrix4f matrix, float strength) {
+        if (matrix != null) loadMatrix(characterMatrix, matrix);
+        loadFloat(characterStrength, strength);
+    }
+
+    public void loadMaterialSettings(TerrainTexturePack pack, boolean enabled) {
+        loadFloat(location_normalStrength, enabled ? pack.getNormalStrength() : 0f);
+        loadInt(location_useBrdf, enabled && pack.isBrdfEnabled() ? 1 : 0);
+    }
+
+    public void loadLayer(int index, TerrainTexture texture, boolean sample) {
+        TerrainMaterials.Layer layer = texture.getMaterial();
+        if (layer == null) layer = defaultLayer;
+        layerParams.set(layer.getRoughness(), layer.getMetallic(), layer.getEmissive(),
+                !sample ? 0f : texture.isPacked() ? 2f : 1f);
+        loadVector4f(location_layer[index], layerParams);
     }
 
     public void loadSkyColour(Vector3f fogColor) {

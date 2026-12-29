@@ -24,6 +24,7 @@ public class DayAndNight {
     float time = 0f;
     float diff = 0;
     int segment;
+    private volatile boolean nightOnly;
     float percentInSeg = 0f;
 
 
@@ -70,12 +71,27 @@ public class DayAndNight {
         return secondsPerDay;
     }
 
+    // The clock keeps running underground, so leaving restores the current time of day.
+    public void setNightOnly(boolean nightOnly) {
+        this.nightOnly = nightOnly;
+    }
+
     public int getSegment() {
-        return segment;
+        return nightOnly ? NIGHT : segment;
     }
 
     public float getPercentInSeg() {
         return percentInSeg;
+    }
+
+    /** Same interpolation as the day/night sky and main light. */
+    public float getNightFactor() {
+        switch (getSegment()) {
+            case NIGHT: return 1f;
+            case NIGHT_TO_DAY: return 1f - percentInSeg;
+            case DAY_TO_NIGHT: return percentInSeg;
+            default: return 0f;
+        }
     }
 
     public float getTime() {

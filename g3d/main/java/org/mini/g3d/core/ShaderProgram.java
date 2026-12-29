@@ -122,6 +122,28 @@ public abstract class ShaderProgram {
         return glGetUniformLocation(programID, GLUtil.toCstyleBytes(uniformName));
     }
 
+    private int mapParams = -1;
+    private boolean mapConnected;
+    private boolean mapActive;
+
+    // Called with the program active. Assign distinct sampler types even for an unlit map.
+    public final void loadMapLighting(Scene scene) {
+        if (!mapConnected) {
+            loadInt(getUniformLocation("cloudMask"), 13);
+            loadInt(getUniformLocation("irradianceMap"), 14);
+            loadInt(getUniformLocation("directionMap"), 15);
+            mapParams = getUniformLocation("mapLightParams[0]");
+            mapConnected = true;
+        }
+        if (scene == null || !scene.isPbrEnabled() || scene.getMapLighting() == null) {
+            if (mapActive) glUniform4f(mapParams, 0, 0, 0, 0);
+            mapActive = false;
+            return;
+        }
+        glUniform4fv(mapParams, 4, scene.mapLightParams, 0);
+        mapActive = true;
+    }
+
     public void start() {
         glUseProgram(programID);
     }

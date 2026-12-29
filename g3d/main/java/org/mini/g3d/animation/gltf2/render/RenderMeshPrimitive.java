@@ -41,6 +41,10 @@ public class RenderMeshPrimitive extends RenderNode {
     }
 
     AnimatedShader shader = null;
+    private AnimatedShader depthShader;
+
+    public AnimatedShader getDepthShader() { return depthShader; }
+    public void setDepthShader(AnimatedShader shader) { depthShader = shader; }
 
     //====================================================
 
@@ -162,7 +166,7 @@ public class RenderMeshPrimitive extends RenderNode {
             boundingBox = new AABBf();
             GLTFAccessor accessor = this.getGltfMeshPrimitive().getAttributes().get("POSITION");
 
-            if (accessor == null) {
+            if (accessor == null || accessor.getMax() == null || accessor.getMin() == null) {
                 return boundingBox;
             }
 

@@ -20,6 +20,8 @@ import static org.mini.gl.GL.*;
 
 public class EntityRenderer extends AbstractRenderer {
 
+    private boolean pbrEnabled;
+    private float nightFactor;
     private EntityShader shader = new EntityShader();
     private static final int MAX_INSTANCES = 5000; // 最大实例数量
     private int instanceVBO; // 实例化顶点缓冲区对象ID
@@ -69,12 +71,16 @@ public class EntityRenderer extends AbstractRenderer {
 
     private void renderPass(Scene scene, boolean transparent) {
         shader.start();
+        shader.loadMapLighting(scene);
         shader.loadSkyColour(scene.getFogColor());
         shader.loadLights(scene.getLightIterator());
         shader.loadViewMatrix(scene.getCamera());
         shader.loadProjectionMatrix(scene.getCamera().getProjectionMatrix());
         shader.loadTransparencyDistance(scene.getCamera().getDistanceFromTarget() - 1f);
         shader.loadTransparentPass(transparent);
+        pbrEnabled = scene.isPbrEnabled();
+        if (pbrEnabled) nightFactor = scene.getDayAndNight().getNightFactor();
+        else shader.loadMaterial(null, 0f);
         glEnable(GL_DEPTH_TEST);
         glDepthMask(transparent ? GL_FALSE : GL_TRUE);
         if (transparent) {
@@ -214,7 +220,16 @@ public class EntityRenderer extends AbstractRenderer {
         glEnableVertexAttribArray(2);
         shader.loadNumberOfRows(texture.getNumberOfRows());
         shader.loadShineVariables(texture.getShineDamper(), texture.getReflectivity());
-        shader.setLightning(texture.isUseFakeLightning());
+        float fakeLighting = texture.isUseFakeLightning();
+        shader.setLightning(fakeLighting);
+        if (pbrEnabled) {
+            boolean useMap = texture.getMaterialMapID() != 0 && fakeLighting == 0f;
+            shader.loadMaterial(useMap ? texture.getMaterial() : null, nightFactor);
+            if (useMap) {
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, texture.getMaterialMapID());
+            }
+        }
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texture.getID());
     }

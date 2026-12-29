@@ -6,12 +6,8 @@ import org.mini.g3d.animation.gltf2.loader.GLTFImporter;
 import org.mini.g3d.animation.gltf2.loader.data.AniGroup;
 import org.mini.g3d.animation.gltf2.loader.data.GLTF;
 import org.mini.g3d.core.*;
-import org.mini.g3d.core.models.RawModel;
 import org.mini.g3d.core.models.TexturedModel;
-import org.mini.g3d.core.objmodel.ModelData;
-import org.mini.g3d.core.objmodel.OBJFileLoader;
-import org.mini.g3d.core.objmodel.PlyFileLoader;
-import org.mini.g3d.core.textures.Texture;
+import org.mini.g3d.core.textures.SurfaceMaterials;
 import org.mini.g3d.core.util.Loader;
 import org.mini.g3d.core.util.MousePicker;
 import org.mini.g3d.core.vector.Vector2f;
@@ -25,13 +21,16 @@ import org.mini.g3d.particles.controler.EmitterLocationControler;
 import org.mini.g3d.shadowmap.ShadowMappingRenderer;
 import org.mini.g3d.skybox.Skybox;
 import org.mini.g3d.terrain.Terrain;
+import org.mini.g3d.terrain.TerrainMaterials;
 import org.mini.g3d.terrain.TerrainTexture;
 import org.mini.g3d.terrain.TerrainTexturePack;
 import org.mini.g3d.water.WaterTile;
+import org.mini.glfw.Glfw;
 import org.mini.gui.*;
 import org.mini.gui.callback.GCallBack;
 import org.mini.hmi.widget.*;
 import org.mini.util.SysLog;
+import org.mini.json.JsonParser;
 
 import java.util.*;
 
@@ -62,7 +61,7 @@ public class GamePanel extends GOpenGLPanel {
     RenderEngine renderEngine;
 
     Light lightOnHead;
-    // Opt-in, repeatable scene captures; normal interactive demo is unchanged.
+    // Opt-in, repeatable scene captures.
     SceneCapture sceneCapture = SceneCapture.fromSystemProperty();
 
     public GamePanel(GForm gf) {
@@ -95,12 +94,12 @@ public class GamePanel extends GOpenGLPanel {
         //Gutil.checkGlError("Game glinit 2");
         // Terrain
         //textures to paint the terrain with
-        TerrainTexture backgroundTexture = new TerrainTexture(loader.loadTexture("/res/textures/terrain/floor_sad_0.png"));
-        TerrainTexture rTexture = new TerrainTexture(loader.loadTexture("/res/textures/terrain/floor_river_0.png"));
-        TerrainTexture bTexture = new TerrainTexture(loader.loadTexture("/res/textures/terrain/floor_sad_3.png"));
-        TerrainTexture gTexture = new TerrainTexture(loader.loadTexture("/res/textures/terrain/floor_fens_0.png"));
-        // creating the package of textures
-        TerrainTexturePack texturePack = new TerrainTexturePack(backgroundTexture, rTexture, bTexture, gTexture);
+        TerrainMaterials materials = TerrainMaterials.load("/res/textures/terrain/floor_material.json");
+        TerrainTexture backgroundTexture = materials.loadTexture(loader, "/res/textures/terrain/floor_sad_0.png");
+        TerrainTexture rTexture = materials.loadTexture(loader, "/res/textures/terrain/floor_river_0.png");
+        TerrainTexture gTexture = materials.loadTexture(loader, "/res/textures/terrain/floor_sad_3.png");
+        TerrainTexture bTexture = materials.loadTexture(loader, "/res/textures/terrain/floor_fens_0.png");
+        TerrainTexturePack texturePack = new TerrainTexturePack(backgroundTexture, rTexture, gTexture, bTexture);
         // getting the design, pattern of how we are painting the terrain.
         TerrainTexture blendMap = new TerrainTexture(loader.loadTexture("/res/textures/terrain/blendMap1.png"));
         String heightMap = sceneCapture == null ? "/res/textures/terrain/heightmap1.png" : sceneCapture.heightMap();
@@ -151,12 +150,10 @@ public class GamePanel extends GOpenGLPanel {
         scene.addGuiTex(new GuiTexture(loader.loadTexture("/res/textures/health.png"), 1, 0, new Vector2f(-0.745f, 0.94f), new Vector2f(0.25f, 0.25f)));
         // GUI end
 
-        for (int i = 0; i < 10; i++) {
-            tx = Math.abs(random.nextFloat()) * terrain.getCols() * mapSize;
-            tz = Math.abs(random.nextFloat()) * terrain.getRows() * mapSize;
-            ty = terrain.getHeightOfTerrain(tx, tz);
-            modelWithLight(lamp, 1, terrain, tx, ty, tz, "Green", 1);
-        }
+        MapLighting lighting = new JsonParser<MapLighting>().deserial(
+                GToolkit.readFileFromJarAsString("/res/mapLighting.json", "utf-8"), MapLighting.class);
+        if (sceneCapture == null || sceneCapture.lighting) scene.setMapLighting(lighting);
+        addLamps(scene, lamp, lighting);
 
         //Gutil.checkGlError("Game glinit 5");
         // Models end
@@ -356,45 +353,27 @@ public class GamePanel extends GOpenGLPanel {
     }
 
 
-    private void modelWithLight(TexturedModel model, int modelSize,
-                                Terrain currentTerrain, float xLocation, float yLocation, float zLocation, String colour, int colourStrength) {
-        int rgb_RED = 0;
-        int rgb_GREEN = 0;
-        int rgb_BLUE = 0;
-        if (colour == "Red") {
-            rgb_RED = 1;
-            rgb_RED += colourStrength;
-        } else if (colour == "Green") {
-            rgb_GREEN = 1;
-            rgb_GREEN += colourStrength;
-        } else if (colour == "Blue") {
-            rgb_BLUE = 1;
-            rgb_BLUE += colourStrength;
+    static void addLamps(Scene scene, TexturedModel model, MapLighting lighting) {
+        if (lighting == null || lighting.nightLights == null) return;
+        Terrain terrain = scene.getTerrain();
+        for (MapLighting.Lamp lamp : lighting.nightLights) {
+            float x = lamp.x * terrain.getMapScale(), z = lamp.z * terrain.getMapScale();
+            float y = terrain.getHeightOfTerrain(x, z);
+            scene.addEntity(new Entity(model, new Vector3f(x, y, z), 0, 0, 0, lamp.height / 4.8f));
         }
-
-        Light light = new Light(new Vector3f(xLocation, yLocation, zLocation), new Vector3f(rgb_RED, rgb_GREEN, rgb_BLUE), new Vector3f(.0f, 0.01f, 1.002f));
-
-        Entity e = new Entity(model, new Vector3f(xLocation, currentTerrain.getHeightOfTerrain(xLocation, zLocation), zLocation), 0f, 0f, 0f, modelSize);
-
-        scene.addEntity(e);
-        //scene.addLight(light);
     }
 
     private static void collisionMultipleTerrainsAnimatedModel(Player player, Terrain terrain) {
         player.move(terrain);
     }
 
-    private static TexturedModel loadTexturedModel(String modelFileName, String textureFileName, int numberOfRows, Loader loader) {
-//        final ModelData data = OBJFileLoader.loadOBJ(modelFileName);
-        final ModelData data = PlyFileLoader.loadPLY(modelFileName);
-        final RawModel rawModel = loader.loadToVAO(data.getVertices(), data.getTextureCoords(), data.getNormals(), data.getIndices());
-        Texture temp = new Texture(loader.loadTexture(textureFileName));
-        if (numberOfRows > 1) {
-            temp.setNumberOfRows(numberOfRows);
-        }
-        return new TexturedModel(rawModel, temp);
-    }
+    private static final SurfaceMaterials sceneMaterials = SurfaceMaterials.load("/res/textures/scene_material.json");
 
+    static TexturedModel loadTexturedModel(String modelFileName, String textureFileName, int numberOfRows, Loader loader) {
+        TexturedModel model = loader.loadTexturedModel(modelFileName, textureFileName, numberOfRows);
+        sceneMaterials.applyTo(model.getTexture(), loader, textureFileName);
+        return model;
+    }
 
     @Override
     public boolean dragEvent(int button, float dx, float dy, float x, float y) {
@@ -414,6 +393,25 @@ public class GamePanel extends GOpenGLPanel {
 
     @Override
     public void keyEventGlfw(int key, int scanCode, int action, int mods) {
+        if (key == Glfw.GLFW_KEY_P && scene != null) {
+            if (action == Glfw.GLFW_PRESS) {
+                scene.setPbrEnabled(!scene.isPbrEnabled());
+                SysLog.info("Scene PBR: " + scene.isPbrEnabled());
+            }
+            return;
+        }
+        if ((key == Glfw.GLFW_KEY_N || key == Glfw.GLFW_KEY_B) && terrain != null) {
+            if (action == Glfw.GLFW_PRESS) {
+                TerrainTexturePack pack = terrain.getTexturePack();
+                if (key == Glfw.GLFW_KEY_B) {
+                    pack.setBrdfEnabled(!pack.isBrdfEnabled());
+                } else {
+                    pack.setNormalStrength(pack.getNormalStrength() > 0f ? 0f : 1f);
+                }
+                SysLog.info("Terrain BRDF: " + pack.isBrdfEnabled() + ", normals: " + pack.getNormalStrength());
+            }
+            return;
+        }
         widgets.keyEvent(key, scanCode, action, mods);
         // 转发键盘事件给玩家
         if (player != null) {

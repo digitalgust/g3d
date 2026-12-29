@@ -8,6 +8,7 @@ import org.mini.g3d.particles.ParticleMaster;
 import org.mini.g3d.particles.ParticleRenderer;
 import org.mini.g3d.shadowmap.ShadowMappingFrameBuffer;
 import org.mini.g3d.shadowmap.ShadowMappingRenderer;
+import org.mini.g3d.shadowmap.CharacterShadows;
 import org.mini.g3d.skybox.SkyboxRenderer;
 import org.mini.g3d.terrain.TerrainRenderer;
 import org.mini.g3d.water.WaterFrameBuffers;
@@ -23,6 +24,7 @@ public class MasterRenderer extends AbstractRenderer {
     WaterFrameBuffers waterFbos;
 
     private ShadowMappingRenderer shadowMappingRenderer;
+    private final CharacterShadows characterShadows = new CharacterShadows();
     private EntityRenderer enitiyRenderer;
     private TerrainRenderer terrainRenderer;
     private AnimatedModelRenderer animatedModelRenderer;
@@ -31,6 +33,7 @@ public class MasterRenderer extends AbstractRenderer {
     private GuiRenderer guiRenderer;
     private ParticleRenderer particleRenderer;
     private VolumetricFogRenderer fogRenderer;
+    private final MapLightRenderer mapLights = new MapLightRenderer();
 
     public MasterRenderer(MainFrameBuffer mainFbo, ShadowMappingFrameBuffer shadowMappingFbo, WaterFrameBuffers waterFrameBuffers) {
         this.mainFbo = mainFbo;
@@ -57,6 +60,7 @@ public class MasterRenderer extends AbstractRenderer {
     }
 
     public void render(Scene scene) {
+        mapLights.prepare(scene);
         renderShadowPass(scene);
 //        GLUtil.checkGlError(this.getClass().getCanonicalName() + "renderShadowPass");
 
@@ -102,8 +106,11 @@ public class MasterRenderer extends AbstractRenderer {
 //        GLUtil.checkGlError(this.getClass().getCanonicalName() + "renderMainPass enitiyRenderer");
 
         // 渲染动画模型
-        animatedModelRenderer.render(scene.getCamera(), scene.getAnimatedModelsIterator());
+        animatedModelRenderer.render(scene.getCamera(), scene.getAnimatedModelsIterator(), scene,
+                scene.getTerrain() == null ? null : shadowMappingFbo);
 //        GLUtil.checkGlError(this.getClass().getCanonicalName() + "renderMainPass animatedModelRenderer");
+
+        mapLights.render(scene);
 
         // 体积雾放在粒子之前: 粒子(技能特效/飘血数字)不写深度, 若先画粒子后画雾,
         // 雾按深度判断会把特效像素背后的天空当云海, 整片云画到特效上, 叠云部分被洗白
@@ -149,11 +156,17 @@ public class MasterRenderer extends AbstractRenderer {
         if (scene.getTerrain() == null) return;
 
         scene.setShadowRender(true);
-        shadowMappingFbo.begin();
-
-        shadowMappingRenderer.render(scene);
-        shadowMappingFbo.end();
-        scene.setShadowRender(false);
+        try {
+            shadowMappingFbo.begin();
+            try {
+                shadowMappingRenderer.render(scene);
+            } finally {
+                shadowMappingFbo.end();
+            }
+            terrainRenderer.setCharacterMap(characterShadows.render(scene, shadowMappingRenderer, animatedModelRenderer));
+        } finally {
+            scene.setShadowRender(false);
+        }
     }
 
     private void renderWaterRefractionPass(Scene scene) {
@@ -191,6 +204,8 @@ public class MasterRenderer extends AbstractRenderer {
 
     public void cleanUp() {
         GLUtil.checkGlError("err");
+        mapLights.cleanUp();
+        characterShadows.cleanUp();
         shadowMappingRenderer.cleanUp();
         GLUtil.checkGlError("err");
         enitiyRenderer.cleanUp();

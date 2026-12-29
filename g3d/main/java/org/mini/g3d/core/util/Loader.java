@@ -179,6 +179,15 @@ public class Loader {
     }
 
     public int loadTexture(String fileName, boolean mipmap, boolean nearest, boolean clamp2edge) {
+        return loadTexture(fileName, mipmap, nearest, clamp2edge, false);
+    }
+
+    /** Optional material maps use the same cache and lifetime as their base texture. */
+    public int loadOptionalTexture(String fileName, boolean mipmap) {
+        return loadTexture(fileName, mipmap, false, false, true);
+    }
+
+    private int loadTexture(String fileName, boolean mipmap, boolean nearest, boolean clamp2edge, boolean optional) {
         String key = fileName + mipmap + nearest + clamp2edge;
         Integer loadedtex = path2texid.get(key);
         if (loadedtex != null) {
@@ -187,10 +196,12 @@ public class Loader {
         }
         //SysLog.info("G3D|" + fileName);
         byte[] filecont = loadFileFromJar(fileName);
-        if (filecont == null) {
+        if (filecont == null || filecont.length == 0) {
+            if (optional) return 0;
             throw new RuntimeException("[G3D][WARN]file not found: " + fileName);
         }
         byte[] data = GLUtil.image_parse_from_file_content(filecont, w_h_d);
+        if (optional && (data == null || w_h_d[2] < 3)) return 0;
         if (data == null) {
             throw new RuntimeException("[G3D][WARN]parse file error: " + fileName);
         }

@@ -6,12 +6,16 @@ public class TerrainTexturePack {
     private TerrainTexture rTexture;
     private TerrainTexture gTexture;
     private TerrainTexture bTexture;
+    private float normalStrength = 1f;
+    private boolean brdfEnabled;
 
     public TerrainTexturePack(TerrainTexture backgroundTexture, TerrainTexture rTexture, TerrainTexture gTexture, TerrainTexture bTexture) {
         this.backgroundTexture = backgroundTexture;
         this.rTexture = rTexture;
         this.gTexture = gTexture;
         this.bTexture = bTexture;
+        brdfEnabled = backgroundTexture.getMaterial() != null || rTexture.getMaterial() != null
+                || gTexture.getMaterial() != null || bTexture.getMaterial() != null;
     }
 
     public TerrainTexture getBackgroundTexture() {
@@ -28,6 +32,23 @@ public class TerrainTexturePack {
 
     public TerrainTexture getbTexture() {
         return bTexture;
+    }
+
+    public float getNormalStrength() {
+        return normalStrength;
+    }
+
+    public boolean isBrdfEnabled() {
+        return brdfEnabled;
+    }
+
+    public void setBrdfEnabled(boolean enabled) {
+        brdfEnabled = enabled;
+    }
+
+    /** 0 uses the original terrain normals, 1 uses the authored strength. */
+    public void setNormalStrength(float strength) {
+        normalStrength = Math.max(0f, strength);
     }
 
 }

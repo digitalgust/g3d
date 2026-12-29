@@ -1830,6 +1830,7 @@
             "doubleSided" : true,
             "name" : "Xian_Nan_YiSheng.001",
             "pbrMetallicRoughness" : {
+                "metallicFactor":0.2,"metallicRoughnessTexture":{"index":1},
                 "baseColorTexture" : {
                     "index" : 0
                 },
@@ -1925,14 +1926,16 @@
         {
             "sampler" : 0,
             "source" : 0
-        }
+        },
+        {"sampler":0,"source":1}
     ],
     "images" : [
         {
             "mimeType" : "image/png",
             "name" : "Xian_Nan_YiSheng",
             "uri" : "Xian_Nan_YiSheng.png"
-        }
+        },
+        {"mimeType":"image/png","uri":"Xian_Nan_YiSheng_mr.png"}
     ],
     "skins" : [
         {

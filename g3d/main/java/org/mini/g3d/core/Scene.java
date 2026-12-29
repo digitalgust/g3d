@@ -25,6 +25,38 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 public class Scene {
 
+    // A runtime quality override. Keep the individual terrain and texture settings intact.
+    private volatile boolean pbrEnabled = true;
+    private volatile int nearbyDetailedShadowCount = 3;
+
+    /** Extra animated shadows near the camera target. Zero keeps only the target detailed. */
+    public void setNearbyDetailedShadowCount(int count) {
+        nearbyDetailedShadowCount = Math.max(0, count);
+    }
+
+    public int getNearbyDetailedShadowCount() {
+        return nearbyDetailedShadowCount;
+    }
+    private volatile MapLighting mapLighting;
+    final float[] mapLightParams = new float[16];
+
+    public MapLighting getMapLighting() {
+        return mapLighting;
+    }
+
+    public void setMapLighting(MapLighting lighting) {
+        dayAndNight.setNightOnly(lighting != null && lighting.nightOnly);
+        mapLighting = lighting;
+    }
+
+    public boolean isPbrEnabled() {
+        return pbrEnabled;
+    }
+
+    public void setPbrEnabled(boolean enabled) {
+        pbrEnabled = enabled;
+    }
+
     final Object lock = new Object();
     public static final Vector3f SUN_COLOR_NIGHT = new Vector3f(0.4f, 0.4f, 0.6f);
     public static final Vector3f SUN_COLOR_DAY = new Vector3f(1.0f, 1.0f, 0.8f);
@@ -81,7 +113,6 @@ public class Scene {
 //                    throw new UnsupportedOperationException("not supoort, see forEach()");
 //                }
 //            });
-    List<Entity> subsitutes = new ArrayList<>();//sprite 替身模型, 用于产生影子
 
 
     Skybox skybox;
@@ -235,9 +266,6 @@ public class Scene {
 
         synchronized (lock) {
             animatedModels.add(model);
-            if (model.getShadowNode() != null) {
-                subsitutes.add(model.getShadowNode());
-            }
         }
     }
 
@@ -256,9 +284,6 @@ public class Scene {
 
         synchronized (lock) {
             animatedModels.remove(model);
-            if (model.getShadowNode() != null) {
-                subsitutes.remove(model.getShadowNode());
-            }
         }
     }
 
@@ -281,7 +306,6 @@ public class Scene {
     public void clearAnimatedModels() {
         synchronized (lock) {
             animatedModels.clear();
-            subsitutes.clear();
         }
     }
 
@@ -301,6 +325,7 @@ public class Scene {
                 terrain.cleanUp();
             }
             setTerrain(null);
+            setMapLighting(null);
             setSkybox(null);
             clearGuis();
             clearAnimatedModels();
@@ -519,17 +544,6 @@ public class Scene {
     public void setShadowRender(boolean shadowNow) {
         synchronized (lock) {
             shadowRender = shadowNow;
-            if (!subsitutes.isEmpty()) {
-                TexturedModel tm = subsitutes.get(0).getModel();
-                if (shadowNow) {
-                    if (entitieMap.get(tm) != null) {
-                        //throw new RuntimeException("Subsitue of AnimatedModel TextureModel can't used by other");
-                    }
-                    entitieMap.put(tm, subsitutes);
-                } else {
-                    entitieMap.remove(tm);
-                }
-            }
         }
     }
 

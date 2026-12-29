@@ -8,6 +8,7 @@ package org.mini.g3d.animation.gltf2;
 
 
 import org.mini.g3d.core.DisplayManager;
+import org.mini.g3d.entity.EntityShader;
 import org.mini.glwrap.GLUtil;
 import org.mini.gui.GToolkit;
 
@@ -56,6 +57,8 @@ public class ShaderCache {
         sources.put("gltfVertex.glsl", GToolkit.readFileFromJarAsString("/org/mini/g3d/res/shader/gltfVertex.glsl", "utf-8"));
         sources.put("gltfFragment.glsl", GToolkit.readFileFromJarAsString("/org/mini/g3d/res/shader/gltfFragment.glsl", "utf-8"));
 
+        sources.put("mapLighting.glsl", GToolkit.readFileFromJarAsString("/org/mini/g3d/res/shader/mapLighting.glsl", "utf-8"));
+
         //key, source
         for (Entry<String, String> entry : sources.entrySet()) {
             boolean changed = false;
@@ -99,7 +102,7 @@ public class ShaderCache {
         Collections.sort(permutationDefines);
         for (int i = 0; i < permutationDefines.size(); i++) {
             String def = permutationDefines.get(i);
-            hash *= def.hashCode();
+            hash = 31 * hash + def.hashCode();
         }
 
         StringBuilder sb = new StringBuilder();
@@ -126,7 +129,7 @@ public class ShaderCache {
     }
 
     public static AnimatedShader getShaderProgram(int vertexShaderHash, int fragmentShaderHash) {
-        int hash = vertexShaderHash * fragmentShaderHash;
+        int hash = 31 * vertexShaderHash + fragmentShaderHash;
 
         if (programs.containsKey(hash)) {
             return programs.get(hash);
@@ -166,6 +169,7 @@ public class ShaderCache {
     public static AnimatedShader getDebugShaderProgram() {
         List<String> vertDefines = new ArrayList<>();
         List<String> fragDefines = new ArrayList<>();
+        fragDefines.add("SCENE_LIGHTS " + EntityShader.MAX_LIGHTS);
         fragDefines.add("DEBUG 1");
         fragDefines.add("DEBUG_NORMALS 1");
         int vertHash = selectShader("gltfVertex.glsl", vertDefines);

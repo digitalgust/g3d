@@ -5,8 +5,6 @@
 #define MAX_LIGHT  4
 #endif
 
-#define PI 3.1415926535897932384626433832795
-
 //2x2 Bayer阈值(棋盘), 与4x4级联可得到16级有序抖动
 float bayer2(vec2 a) {
     a = floor(a);
@@ -15,7 +13,6 @@ float bayer2(vec2 a) {
 
 in vec2 pass_textureCoordinates;
 in vec3 surfaceNormal;
-in vec3 toLightVector[MAX_LIGHT];
 in vec3 toCameraVector;
 in float visibility;
 in vec4 shadowMapCoord;
@@ -31,9 +28,20 @@ uniform sampler2D backgroundTexture;
 uniform sampler2D rTexture;
 uniform sampler2D gTexture;
 uniform sampler2D bTexture;
+uniform sampler2D backgroundNormal;
+uniform sampler2D rNormal;
+uniform sampler2D gNormal;
+uniform sampler2D bNormal;
+uniform vec4 layers[4]; // roughness, metallic, emission, map format (0 absent, 1 RGB, 2 packed)
+uniform float normalStrength;
+uniform bool useBrdf;
 uniform sampler2D blendMap;
 uniform sampler2DShadow shadowMap;
+uniform sampler2DShadow characterMap;
+uniform float characterStrength;
+in vec3 characterCoord;
 
+uniform vec3 lightPosition[MAX_LIGHT];
 uniform vec3 lightColour[MAX_LIGHT];
 uniform vec3 attenuation[MAX_LIGHT];
 uniform float shineDamper;
@@ -42,102 +50,6 @@ uniform vec3 skyColour;
 uniform float transparencyDistance;//离摄像机多远的物体进行透明处理
 uniform vec4 cutawayTarget;   // xyz: followed character's feet; w: foreground depth limit
 uniform vec4 cutawaySettings; // enabled, ground protection height, full fade height, opacity
-
-////https://blog.csdn.net/weixin_44176696/article/details/113090350
-//in vec3 pass_pos;
-//uniform sampler2D noisetex;// 噪声纹理
-//uniform vec3 lightPos;// 光源位置
-//uniform vec3 cameraPos;// 相机位置
-//uniform float itime;
-//
-//#define bottom 15.0// 云层底部
-//#define top 19.0// 云层顶部
-//#define width 180.0// 云层 xz 坐标范围 [-width, width]
-//
-//#define baseBright  vec3(1.26, 1.25, 1.29)// 基础颜色 -- 亮部
-//#define baseDark    vec3(0.31, 0.31, 0.32)// 基础颜色 -- 暗部
-//#define lightBright vec3(1.29, 1.17, 1.05)// 光照颜色 -- 亮部
-//#define lightDark   vec3(0.7, 0.75, 0.8)// 光照颜色 -- 暗部
-//
-//// 计算 pos 点的云密度
-//float getDensity(sampler2D noisetex, vec3 pos) {
-//    // 高度衰减
-//    float mid = (bottom + top) / 2.0;
-//    float h = top - bottom;
-//    float weight = 1.0 - 2.0 * abs(mid - pos.y) / h;
-//    weight = pow(weight, 0.5);
-//
-//    // 采样噪声图
-//    vec2 coord = pos.xz * 0.0025;
-//    coord.x += itime * 0.001;
-//    float noise = texture(noisetex, coord).x;
-//    noise += texture(noisetex, coord*3.5).x / 3.5;
-//    noise += texture(noisetex, coord*12.25).x / 12.25;
-//    noise += texture(noisetex, coord*42.87).x / 42.87;
-//    noise /= 1.4472;
-//    noise *= weight;
-//
-//    // 截断
-//    if (noise<0.4) {
-//        noise = 0;
-//    }
-//
-//
-//    return noise;
-//}
-//
-//// 获取体积云颜色
-//vec4 getCloud(sampler2D noisetex, vec3 worldPos, vec3 cameraPos, vec3 lightPos) {
-//    vec3 direction = normalize(worldPos - cameraPos);// 视线射线方向
-//    vec3 step = direction * 0.1;// 步长
-//    vec4 colorSum = vec4(0);// 积累的颜色
-//    vec3 point = cameraPos;// 从相机出发开始测试
-//
-//    // 如果相机在云层下，将测试起始点移动到云层底部 bottom
-//    if (point.y<bottom) {
-//        point += direction * (abs(bottom - cameraPos.y) / abs(direction.y));
-//    }
-//    // 如果相机在云层上，将测试起始点移动到云层顶部 top
-//    if (top<point.y) {
-//        point += direction * (abs(cameraPos.y - top) / abs(direction.y));
-//    }
-//
-//    // 如果目标像素遮挡了云层则放弃测试
-//    float len1 = length(point - cameraPos);// 云层到眼距离
-//    float len2 = length(worldPos - cameraPos);// 目标像素到眼距离
-//    if (len2<len1) {
-//        return vec4(0);
-//    }
-//
-//    // ray marching
-//    for (int i=0; i<30; i++) {
-//        point += step / abs(direction.y);
-//        if (bottom>point.y || point.y>top || -width>point.x || point.x>width || -width>point.z || point.z>width) {
-//            break;
-//        }
-//
-//        // 采样
-//        float density = getDensity(noisetex, point);// 当前点云密度
-//        vec3 L = normalize(lightPos - point);// 光源方向
-//        float lightDensity = getDensity(noisetex, point + L);// 向光源方向采样一次 获取密度
-//        float delta = clamp(density - lightDensity, 0.0, 1.0);// 两次采样密度差
-//
-//        // 控制透明度
-//        density *= 0.5;
-//
-//        // 颜色计算
-//        vec3 base = mix(baseBright, baseDark, density) * density;// 基础颜色
-//        vec3 light = mix(lightDark, lightBright, delta);// 光照对颜色影响
-//
-//        // 混合
-//        vec4 color = vec4(base*light, density);// 当前点的最终颜色
-//        colorSum = color * (1.0 - colorSum.a) + colorSum;// 与累积的颜色混合
-//    }
-//
-//    return colorSum;
-//}
-
-
 
 // Low-frequency world-space variation, stable while the camera moves.
 float terrainNoise(vec2 p) {
@@ -150,6 +62,19 @@ float terrainNoise(vec2 p) {
                       dot(cell + vec2(1.0, 1.0), vec2(127.1, 311.7)));
     vec4 values = fract(sin(seeds) * 43758.5453);
     return mix(mix(values.x, values.y, f.x), mix(values.z, values.w, f.x), f.y);
+}
+
+//include surface.glsl
+
+vec3 terrainNormal(vec3 n, vec3 detail) {
+    // XZ projection stretches texels on cliffs. Fade out there and leave vertical skirts
+    // untouched. Keep this varying branch after the implicit-LOD texture lookups.
+    if (n.y <= 0.15 || normalStrength <= 0.0 || all(equal(detail.xy, vec2(0.0)))) return n;
+    detail.xy *= normalStrength * smoothstep(0.15, 0.75, n.y);
+    // Terrain U follows +X along a row, V follows +Z. On flat ground T x N = +Z.
+    vec3 tangent = normalize(vec3(n.y, -n.x, 0.0));
+    vec3 bitangent = cross(tangent, n);
+    return normalize(tangent * detail.x + bitangent * detail.y + n * detail.z);
 }
 
 float terrainShadow() {
@@ -165,6 +90,26 @@ float terrainShadow() {
     return mix(0.42, 1.0, shade * 0.25);
 }
 
+// Separate coverage preserves contact in lamp pools, even inside an existing building shadow.
+float characterVisibility() {
+    if (characterStrength <= 0.0) return 1.0;
+    vec3 uvz = characterCoord;
+    float edge = max(abs(uvz.x - 0.5), abs(uvz.y - 0.5));
+    if (edge >= 0.498 || uvz.z <= 0.0 || uvz.z >= 1.0) return 1.0;
+    uvz.z -= 0.00012;
+    float lit;
+    if (useBrdf) {
+        vec2 d = 0.66 / vec2(textureSize(characterMap, 0));
+        lit = 0.25 * (texture(characterMap, uvz + vec3( d.x,  d.y, 0.0))
+                    + texture(characterMap, uvz + vec3(-d.x,  d.y, 0.0))
+                    + texture(characterMap, uvz + vec3( d.x, -d.y, 0.0))
+                    + texture(characterMap, uvz + vec3(-d.x, -d.y, 0.0)));
+    } else {
+        lit = texture(characterMap, uvz);
+    }
+    return 1.0 - characterStrength * (1.0 - lit) * (1.0 - smoothstep(0.42, 0.498, edge));
+}
+
 void main(void) {
 
     vec4 blendMapColour = texture(blendMap, pass_textureCoordinates);
@@ -176,50 +121,28 @@ void main(void) {
     weights /= weightSum;
     backTextureAmount /= weightSum;
     vec2 tiledCoords = pass_textureCoordinates * 16.0;//tile size
-    vec4 backgroundTextureColour = texture(backgroundTexture, tiledCoords) * backTextureAmount;
-    vec4 rTextureColour = texture(rTexture, tiledCoords) * weights.r;
-    vec4 gTextureColour = texture(gTexture, tiledCoords) * weights.g;
-    vec4 bTextureColour = texture(bTexture, tiledCoords) * weights.b;
-
-    vec4 totalColour = backgroundTextureColour + rTextureColour + gTextureColour + bTextureColour;
+    Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
+    addLayer(s, texture(backgroundTexture, tiledCoords).rgb, backgroundNormal,
+             tiledCoords, layers[0], backTextureAmount, useBrdf);
+    addLayer(s, texture(rTexture, tiledCoords).rgb, rNormal, tiledCoords, layers[1], weights.r, useBrdf);
+    addLayer(s, texture(gTexture, tiledCoords).rgb, gNormal, tiledCoords, layers[2], weights.g, useBrdf);
+    addLayer(s, texture(bTexture, tiledCoords).rgb, bNormal, tiledCoords, layers[3], weights.b, useBrdf);
     float variation = terrainNoise(pass_pos.xz * 0.12);
-    totalColour.rgb *= mix(vec3(0.94, 0.95, 0.93), vec3(1.04, 1.025, 0.99), variation);
+    s.colour *= mix(vec3(0.94, 0.95, 0.93), vec3(1.04, 1.025, 0.99), variation);
 
-    //gust
-    // in shadow or not
     float shadow_visibility = terrainShadow();
 
-    vec3 unitNormal = normalize(surfaceNormal);
+    vec3 unitNormal = terrainNormal(normalize(surfaceNormal), s.detail);
     vec3 unitVectorToCamera = normalize(toCameraVector);
 
     float hemisphere = unitNormal.y * 0.5 + 0.5;
     vec3 ambientTint = mix(vec3(0.86, 0.84, 0.80), vec3(0.90, 0.96, 1.06), hemisphere);
-    vec3 totalDiffuse = ambientTint * (0.26 + 0.10 * hemisphere)
-        * max(lightColour[0], vec3(0.18));
-    vec3 totalSpecular = vec3(0.0);
-
-    for (int i = 0;i < MAX_LIGHT; i++) {
-        float distance = length(toLightVector[i]);
-        float attFactor = max(attenuation[i].x + (attenuation[i].y * distance) + (attenuation[i].z * distance * distance), 0.001);
-
-
-        vec3 unitLightVector = normalize(toLightVector[i]);
-        float nDotl = dot(unitNormal, unitLightVector);
-        float lightShadow = i == 0 ? shadow_visibility : 1.0;
-        float brightness = max(nDotl, 0.0) * 0.72 * lightShadow;
-        vec3 lightDirection = -unitLightVector;
-        vec3 reflectedLightDirection = reflect(lightDirection, unitNormal);
-        float specularFactor = dot(reflectedLightDirection, unitVectorToCamera);
-        specularFactor = max(specularFactor, 0.0);
-        float dampedFactor = pow(specularFactor, max(shineDamper, 1.0))
-            * smoothstep(0.0, 0.15, nDotl) * lightShadow;
-        totalDiffuse = totalDiffuse + (brightness * lightColour[i]) / attFactor;
-        totalSpecular = totalSpecular + (dampedFactor * reflectivity * lightColour[i]) / attFactor;
+    if (useBrdf) {
+        out_Color = vec4(shadeMaterial(s, unitNormal, unitVectorToCamera, ambientTint, hemisphere, shadow_visibility, 0.0), 1.0);
+    } else {
+        out_Color = vec4(shadeLegacy(s.colour, unitNormal, unitVectorToCamera, ambientTint, hemisphere, shadow_visibility), 1.0);
     }
-    totalDiffuse = min(totalDiffuse, vec3(1.25));
-    //totalColour = shadow_visibility * totalColour;
-
-    out_Color = vec4(totalDiffuse * totalColour.rgb + totalSpecular, 1.0);
+    out_Color.rgb *= characterVisibility();
     out_Color = mix(vec4(skyColour, 1.0), out_Color, visibility);
     float terrainOpacity = pass_alpha;
     if (cutawaySettings.x > 0.5) {
@@ -240,10 +163,6 @@ void main(void) {
             discard;
         }
     }
-
-    //    vec3 worldPos = pass_pos;// 想办法弄到当前片元的世界坐标，可以是深度重建或者读坐标纹理
-    //    vec4 cloud = getCloud(noisetex, worldPos, cameraPos, lightPos);// 云颜色
-    //    out_Color.rgb = out_Color.rgb*(1.0 - cloud.a) + cloud.rgb;// 混色
 
     //旧坡度规则作为关闭新模式时的兼容回退；两种点透不能叠加，避免图案冲突。
     //注意：angleToXZ实际上是法线与Y轴的夹角

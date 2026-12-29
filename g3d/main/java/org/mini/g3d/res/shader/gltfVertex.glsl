@@ -7,6 +7,9 @@
 //animation.glsl/////////
 
 const int MAX_INSTANCED_SIZE = 100;
+uniform ivec2 u_InstanceFrames[MAX_INSTANCED_SIZE]; // animation frame and texture grid frame
+uniform int u_TextureGridSize;
+flat out vec2 v_AtlasOffset;
 
 #ifdef HAS_TARGET_POSITION0
 in vec3 a_Target_Position0;
@@ -94,11 +97,10 @@ in vec4 a_Weight2;
 
 #ifdef USE_SKINNING
 uniform mat4 u_jointMatrix[JOINT_COUNT];
-uniform mat4 u_jointNormalMatrix[JOINT_COUNT];
 const int TEX_MAT_SIZE = 4, MAT_OFFSET = 1;
 uniform sampler2D u_jointMatrixTex;
 uniform int u_jointMatrixTexWidth;
-uniform int u_frameIndex[MAX_INSTANCED_SIZE];
+
 
 #endif
 
@@ -109,7 +111,7 @@ mat4x4 getJointMatFromTex(int boneIndex) {
 
     int texW = u_jointMatrixTexWidth;
     //
-    int offset = u_frameIndex[gl_InstanceID] * JOINT_COUNT * TEX_MAT_SIZE + boneIndex * TEX_MAT_SIZE;
+    int offset = u_InstanceFrames[gl_InstanceID].x * JOINT_COUNT * TEX_MAT_SIZE + boneIndex * TEX_MAT_SIZE;
     vec4 v1 = texelFetch(u_jointMatrixTex, ivec2(int((offset+0)%texW), int((offset+0)/texW)), 0).rgba;
     vec4 v2 = texelFetch(u_jointMatrixTex, ivec2(int((offset+1)%texW), int((offset+1)/texW)), 0).rgba;
     vec4 v3 = texelFetch(u_jointMatrixTex, ivec2(int((offset+2)%texW), int((offset+2)/texW)), 0).rgba;
@@ -145,28 +147,7 @@ mat4 getSkinningMatrix()
     return skin;
 }
 
-mat4 getSkinningNormalMatrix()
-{
-    mat4 skin = mat4(0);
 
-    #if defined(HAS_WEIGHT_SET1) && defined(HAS_JOINT_SET1)
-    skin +=
-    a_Weight1.x * u_jointNormalMatrix[int(a_Joint1.x)] +
-    a_Weight1.y * u_jointNormalMatrix[int(a_Joint1.y)] +
-    a_Weight1.z * u_jointNormalMatrix[int(a_Joint1.z)] +
-    a_Weight1.w * u_jointNormalMatrix[int(a_Joint1.w)];
-    #endif
-
-    #if defined(HAS_WEIGHT_SET2) && defined(HAS_JOINT_SET2)
-    skin +=
-    a_Weight2.x * u_jointNormalMatrix[int(a_Joint2.x)] +
-    a_Weight2.y * u_jointNormalMatrix[int(a_Joint2.y)] +
-    a_Weight2.z * u_jointNormalMatrix[int(a_Joint2.z)] +
-    a_Weight2.w * u_jointNormalMatrix[int(a_Joint2.w)];
-    #endif
-
-    return skin;
-}
     #endif// !USE_SKINNING
 
     #ifdef USE_MORPHING
@@ -297,79 +278,60 @@ out vec4 v_Color;
 
 uniform mat4 u_ViewProjectionMatrix;
 uniform mat4 u_ModelMatrix[MAX_INSTANCED_SIZE];
-uniform mat4 u_NormalMatrix;
+uniform highp int u_SceneLightCount;
 
-flat out int out_gl_InstanceID;
 in vec4 a_InstanceGlow;
 flat out vec4 v_InstanceGlow;
 
-vec4 getPosition()
+void main()
 {
+    v_AtlasOffset = vec2(0.0);
+    if (u_TextureGridSize > 1) {
+        int frame = u_InstanceFrames[gl_InstanceID].y;
+        v_AtlasOffset = vec2(frame % u_TextureGridSize, frame / u_TextureGridSize) / float(u_TextureGridSize);
+    }
+    v_InstanceGlow = a_InstanceGlow;
+    mat4 model = u_ModelMatrix[gl_InstanceID];
     vec4 pos = a_Position;
-
     #ifdef USE_MORPHING
     pos += getTargetPosition();
     #endif
-
     #ifdef USE_SKINNING
-    pos = getSkinningMatrix() * pos;
+    // Fetch this instance's pose only once. Both position and normal use this frame.
+    mat4 skin = getSkinningMatrix();
+    pos = skin * pos;
     #endif
-
-    return pos;
-}
+    pos = model * pos;
+    v_Position = pos.xyz / pos.w;
 
     #ifdef HAS_NORMALS
-vec4 getNormal()
-{
-    vec4 normal = a_Normal;
-
-    #ifdef USE_MORPHING
-    normal += getTargetNormal();
+    if (u_SceneLightCount > 0) {
+        vec3 n = a_Normal.xyz;
+        mat3 basis = mat3(model);
+        #ifdef USE_MORPHING
+        n += getTargetNormal().xyz;
+        #endif
+        #ifdef USE_SKINNING
+        basis *= mat3(skin);
+        #endif
+        // Inverse transpose up to scale. Preserve handedness under mirrored transforms.
+        mat3 cof = mat3(cross(basis[1], basis[2]), cross(basis[2], basis[0]), cross(basis[0], basis[1]));
+        vec3 normalW = cof * n;
+        if (dot(cof[0], basis[0]) < 0.0) normalW = -normalW;
+        normalW *= inversesqrt(max(dot(normalW, normalW), 1e-30));
+        #ifdef HAS_TANGENTS
+        vec3 t = a_Tangent.xyz;
+        #ifdef USE_MORPHING
+        t += getTargetTangent().xyz;
+        #endif
+        vec3 tangentW = normalize(basis * t);
+        vec3 bitangentW = normalize(basis * (cross(n, t) * a_Tangent.w));
+        v_TBN = mat3(tangentW, bitangentW, normalW);
+        #else
+        v_Normal = normalW;
+        #endif
+    }
     #endif
-
-    #ifdef USE_SKINNING
-    normal = getSkinningNormalMatrix() * normal;
-    #endif
-
-    return normalize(normal);
-}
-    #endif
-
-    #ifdef HAS_TANGENTS
-vec4 getTangent()
-{
-    vec4 tangent = a_Tangent;
-
-    #ifdef USE_MORPHING
-    tangent += getTargetTangent();
-    #endif
-
-    #ifdef USE_SKINNING
-    tangent = getSkinningMatrix() * tangent;
-    #endif
-
-    return normalize(tangent);
-}
-    #endif
-
-void main()
-{
-    out_gl_InstanceID = gl_InstanceID;
-    v_InstanceGlow = a_InstanceGlow;
-    vec4 pos = u_ModelMatrix[gl_InstanceID] * getPosition();
-    v_Position = vec3(pos.xyz) / pos.w;
-
-    #ifdef HAS_NORMALS
-    #ifdef HAS_TANGENTS
-    vec4 tangent = getTangent();
-    vec3 normalW = normalize(vec3(u_NormalMatrix * vec4(getNormal().xyz, 0.0)));
-    vec3 tangentW = normalize(vec3(u_ModelMatrix[gl_InstanceID] * vec4(tangent.xyz, 0.0)));
-    vec3 bitangentW = cross(normalW, tangentW) * tangent.w;
-    v_TBN = mat3(tangentW, bitangentW, normalW);
-    #else// !HAS_TANGENTS
-    v_Normal = normalize(vec3(u_NormalMatrix * vec4(getNormal().xyz, 0.0)));
-    #endif
-    #endif// !HAS_NORMALS
 
     v_UVCoord1 = vec2(0.0, 0.0);
     v_UVCoord2 = vec2(0.0, 0.0);

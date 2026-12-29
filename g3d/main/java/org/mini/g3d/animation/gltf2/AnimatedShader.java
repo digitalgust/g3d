@@ -9,6 +9,10 @@ package org.mini.g3d.animation.gltf2;
 
 import org.mini.g3d.animation.gltf2.render.*;
 import org.mini.g3d.animation.gltf2.loader.data.GLTFAccessor;
+import org.mini.g3d.core.Light;
+import org.mini.g3d.core.Scene;
+import org.mini.g3d.shadowmap.ShadowMappingFrameBuffer;
+import org.mini.g3d.entity.EntityShader;
 import org.mini.g3d.core.vector.Matrix4f;
 import org.mini.g3d.core.vector.Vector3f;
 import org.mini.glwrap.GLUtil;
@@ -37,18 +41,22 @@ public class AnimatedShader extends org.mini.g3d.core.ShaderProgram {
     int location_u_NormalMatrix;
     int location_u_Exposure;
     int location_u_Camera;
+    private int sceneLightCount;
+    private int sceneryMatrix, receiveShadow;
+    private final int[] scenePosition = new int[EntityShader.MAX_LIGHTS];
+    private final int[] sceneColour = new int[EntityShader.MAX_LIGHTS];
+    private final int[] sceneAttenuation = new int[EntityShader.MAX_LIGHTS];
     int[] location_u_jointMatrix;
     int[] location_u_jointNormalMatrix;
     int location_u_jointMatrixTex;//using texture replace  u_jointMatrix
     int location_u_jointMatrixTexWidth;
-    int location_u_frameIndex;
+    int location_instanceFrames;
     int location_u_morphWeights;
     int[] location_u_Lights;
     int[] location_u_MaterialProperties;
     int[] location_u_MaterialTextures;
     // 新增贴图拆分相关变量
     int location_u_TextureGridSize;
-    int location_u_TextureFrameIndex;
     //
     int[] location_attribute;
     public int location_a_Position;
@@ -75,10 +83,19 @@ public class AnimatedShader extends org.mini.g3d.core.ShaderProgram {
         location_u_NormalMatrix = getUniformLocation("u_NormalMatrix");
         location_u_Exposure = getUniformLocation("u_Exposure");
         location_u_Camera = getUniformLocation("u_Camera");
+        sceneLightCount = getUniformLocation("u_SceneLightCount");
+        sceneryMatrix = getUniformLocation("u_SceneryMatrix");
+        receiveShadow = getUniformLocation("u_ReceiveShadow");
+        loadInt(getUniformLocation("u_SceneryDepth"), 12);
+        for (int i = 0; i < scenePosition.length; i++) {
+            scenePosition[i] = getUniformLocation("u_ScenePosition[" + i + "]");
+            sceneColour[i] = getUniformLocation("u_SceneColour[" + i + "]");
+            sceneAttenuation[i] = getUniformLocation("u_SceneAttenuation[" + i + "]");
+        }
         location_u_morphWeights = getUniformLocation("u_morphWeights");
         // 获取新增的uniform变量位置
         location_u_TextureGridSize = getUniformLocation("u_TextureGridSize");
-        location_u_TextureFrameIndex = getUniformLocation("u_TextureFrameIndex");
+        location_instanceFrames = getUniformLocation("u_InstanceFrames[0]");
         //GLUtil.checkGlError("getAllUniformLocations 0 ");
         if (node instanceof RenderMeshPrimitive) {
             RenderMeshPrimitive rmp = (RenderMeshPrimitive) node;
@@ -117,7 +134,6 @@ public class AnimatedShader extends org.mini.g3d.core.ShaderProgram {
                 }
                 location_u_jointMatrixTex = getUniformLocation("u_jointMatrixTex");
                 location_u_jointMatrixTexWidth = getUniformLocation("u_jointMatrixTexWidth");
-                location_u_frameIndex = getUniformLocation("u_frameIndex");
             }
 
             //
@@ -155,26 +171,48 @@ public class AnimatedShader extends org.mini.g3d.core.ShaderProgram {
         }
     }
 
-    public void load_materialTextures(RenderMaterial material) {
-        int i = 0;
-        int texSlot = 1;
-        for (Map.Entry<String, RenderTexture> entry : material.getTexturesMap()
-                .entrySet()) {
-            loadInt(location_u_MaterialTextures[i++], texSlot++);
-        }
-        bindTextures(material);
+    // Zero lights selects the original unlit preview and the low quality path.
+    public boolean loadSceneLights(Scene scene) {
+        return loadSceneLights(scene, null);
     }
 
-    private void bindTextures(RenderMaterial material) {
+    public boolean loadSceneLights(Scene scene, ShadowMappingFrameBuffer scenery) {
+        loadMapLighting(scene);
+        int count = 0;
+        if (scene != null && scene.isPbrEnabled()) {
+            for (Light light : scene.getLights()) {
+                if (count == scenePosition.length) break;
+                loadVector(scenePosition[count], light.getPosition());
+                loadVector(sceneColour[count], light.getColour());
+                loadVector(sceneAttenuation[count], light.getAttentuation());
+                count++;
+            }
+        }
+        boolean receive = count > 0 && scenery != null;
+        loadInt(receiveShadow, receive ? 1 : 0);
+        if (receive) {
+            loadMatrix(sceneryMatrix, scenery.getDepthBiasMVP());
+            glActiveTexture(GL_TEXTURE12);
+            glBindTexture(GL_TEXTURE_2D, scenery.getShadowMappingTexture());
+        }
+        loadInt(sceneLightCount, count);
+        return count > 0;
+    }
+
+    public void load_materialTextures(RenderMaterial material) {
+        load_materialTextures(material, true);
+    }
+
+    public void load_materialTextures(RenderMaterial material, boolean pbr) {
         int i = 0;
-        int texSlot = 1;
-        for (Map.Entry<String, RenderTexture> entry : material.getTexturesMap()
-                .entrySet()) {
-            RenderTexture renderTexture = entry.getValue();
-            //Activate a texture slot for new texture
-            glActiveTexture(GL_TEXTURE0 + texSlot++);
-            //Bind renderTexture to slot
-            renderTexture.bindTexture();
+        for (Map.Entry<String, RenderTexture> entry : material.getTexturesMap().entrySet()) {
+            int location = location_u_MaterialTextures[i++];
+            // Keep texture unit indices stable, including the joint animation texture.
+            if (!pbr && ("u_MetallicRoughnessSampler".equals(entry.getKey())
+                    || "u_NormalSampler".equals(entry.getKey()))) continue;
+            loadInt(location, i);
+            glActiveTexture(GL_TEXTURE0 + i);
+            entry.getValue().bindTexture();
         }
     }
 
@@ -188,7 +226,11 @@ public class AnimatedShader extends org.mini.g3d.core.ShaderProgram {
     }
 
     public void load_u_ModelMatrix(Matrix4f[] pms) {
-        for (int i = 0; i < MAX_INSTANCED_SIZE; i++) {
+        load_u_ModelMatrix(pms, Math.min(pms.length, MAX_INSTANCED_SIZE));
+    }
+
+    public void load_u_ModelMatrix(Matrix4f[] pms, int count) {
+        for (int i = 0; i < count; i++) {
             super.loadMatrix(location_u_ModelMatrix[i], pms[i]);
         }
     }
@@ -217,17 +259,14 @@ public class AnimatedShader extends org.mini.g3d.core.ShaderProgram {
         super.loadUniform(location_u_jointMatrixTexWidth, texW);
     }
 
-    public void load_u_frameIndex(int[] frameIndx) {
-        super.loadIntArr(location_u_frameIndex, frameIndx);
+    public void loadInstanceFrames(int[] frames, int count) {
+        glUniform2iv(location_instanceFrames, count, frames, 0);
     }
 
     public void load_u_TextureGridSize(int gridSize) {
         super.loadInt(location_u_TextureGridSize, gridSize);
     }
 
-    public void load_u_TextureFrameIndex(int[] frameIndices) {
-        super.loadIntArr(location_u_TextureFrameIndex, frameIndices);
-    }
 
     public void load_u_jointMatrices(List<Matrix4f> list) {
         for (int i = 0, imax = list.size(); i < imax; i++) {

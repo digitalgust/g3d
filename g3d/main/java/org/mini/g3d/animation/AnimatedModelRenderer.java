@@ -10,9 +10,15 @@ import org.mini.g3d.animation.gltf2.loader.data.GLTFSkin;
 import org.mini.g3d.animation.gltf2.render.*;
 import org.mini.g3d.core.AbstractRenderer;
 import org.mini.g3d.core.ICamera;
+import org.mini.g3d.core.Camera;
+import org.mini.g3d.entity.Entity;
 import org.mini.g3d.core.Scene;
 import org.mini.g3d.core.util.G3dUtil;
+import org.mini.g3d.entity.EntityShader;
 import org.mini.g3d.core.vector.Matrix4f;
+import org.mini.g3d.core.vector.AABBf;
+import org.mini.g3d.core.vector.Vector3f;
+import org.mini.g3d.shadowmap.ShadowMappingFrameBuffer;
 import org.mini.gl.GLMath;
 import org.mini.glwrap.GLUtil;
 import org.mini.util.SysLog;
@@ -32,11 +38,38 @@ import static org.mini.gl.GL.*;
 public class AnimatedModelRenderer extends AbstractRenderer {
 
 
-    private GLTFRenderer renderer;
+    private final GLTFRenderer renderer;
+    private final float[] planes = new float[24];
+
+    // Normalized clip planes, extracted once per main pass from the column-major matrix.
+    private void updatePlanes(ICamera camera) {
+        float[] m = Matrix4f.mul(camera.getProjectionMatrix(), camera.getViewMatrix(), viewProjectionMatrix).mat;
+        for (int i = 0; i < 6; i++) {
+            int axis = i / 2, offset = i * 4;
+            float sign = (i & 1) == 0 ? 1 : -1;
+            for (int j = 0; j < 4; j++) planes[offset+j] = m[j*4+3] + sign * m[j*4+axis];
+            float x = planes[offset], y = planes[offset+1], z = planes[offset+2];
+            float inv = 1f / (float)Math.sqrt(x*x + y*y + z*z);
+            for (int j = 0; j < 4; j++) planes[offset+j] *= inv;
+        }
+    }
+
+    private boolean visible(AnimatedModel model) {
+        AABBf box = model.getRootRenderNode().getBoundingBox();
+        float x = Math.max(Math.abs(box.minX), Math.abs(box.maxX));
+        float y = Math.max(Math.abs(box.minY), Math.abs(box.maxY));
+        float z = Math.max(Math.abs(box.minZ), Math.abs(box.maxZ));
+        // Foot-centred sphere with extra space for weapons, wings and animated poses.
+        float radius = (float)Math.sqrt(x*x + y*y + z*z) * Math.abs(model.getScale()) * 1.5f + 1f;
+        Vector3f pos = model.getPosition();
+        for (int i = 0; i < 24; i += 4) {
+            if (planes[i]*pos.x + planes[i+1]*pos.y + planes[i+2]*pos.z + planes[i+3] < -radius) return false;
+        }
+        return true;
+    }
 
     static Matrix4f[] modelMatrics = new Matrix4f[AnimatedShader.MAX_INSTANCED_SIZE];
-    static int[] keyFrames = new int[AnimatedShader.MAX_INSTANCED_SIZE];
-    static int[] textureFrameIndices = new int[AnimatedShader.MAX_INSTANCED_SIZE];
+    private static final int[] instanceFrames = new int[AnimatedShader.MAX_INSTANCED_SIZE * 2];
 
 
     // 合批 RenderMeshPrimitive 时，
@@ -65,12 +98,35 @@ public class AnimatedModelRenderer extends AbstractRenderer {
      * we need to have the joints and weights
      */
     public void render(ICamera camera, Iterator<? extends AnimatedModel> animatedPlayersIterator) {
+        render(camera, animatedPlayersIterator, null);
+    }
+
+    public void render(ICamera camera, Iterator<? extends AnimatedModel> animatedPlayersIterator, Scene scene) {
+        render(camera, animatedPlayersIterator, scene, null);
+    }
+
+    public void render(ICamera camera, Iterator<? extends AnimatedModel> animatedPlayersIterator, Scene scene,
+                       ShadowMappingFrameBuffer scenery) {
+        if (scene != null) updatePlanes(camera);
+        Entity target = camera instanceof Camera ? ((Camera) camera).getLookatTarget() : null;
         for (; animatedPlayersIterator.hasNext(); ) {
             AnimatedModel p = animatedPlayersIterator.next();
             p.updateNodeFlames(camera);
+            if (scene != null && p != target && !visible(p)) continue;
             renderer.draw(camera, p.getRootRenderNode(), -1);
         }
 
+        flush(camera, scene, scenery, null);
+    }
+
+    public void renderDepth(ICamera camera, List<AnimatedModel> casters, Matrix4f lightVP) {
+        for (int i = 0; i < casters.size(); i++) {
+            renderer.draw(camera, casters.get(i).getRootRenderNode(), -1);
+        }
+        flush(camera, null, null, lightVP);
+    }
+
+    private void flush(ICamera camera, Scene scene, ShadowMappingFrameBuffer scenery, Matrix4f lightVP) {
         List<RenderMeshPrimitive> batch = G3dUtil.getCachedList();
 
         for (GLTFSkin gltfSkin : pendingRenders.keySet()) {
@@ -90,7 +146,7 @@ public class AnimatedModelRenderer extends AbstractRenderer {
                         cnt++;
                         if (cnt >= AnimatedShader.MAX_INSTANCED_SIZE) break;
                     }
-                    drawRenderObject(camera, batch);
+                    drawRenderObject(camera, batch, scene, scenery, lightVP);
                     batch.clear();
                 }
             }
@@ -120,6 +176,11 @@ public class AnimatedModelRenderer extends AbstractRenderer {
 
 
     public static void drawRenderObject(ICamera camera, List<RenderMeshPrimitive> rmps) {
+        drawRenderObject(camera, rmps, null, null, null);
+    }
+
+    private static void drawRenderObject(ICamera camera, List<RenderMeshPrimitive> rmps, Scene scene,
+                                         ShadowMappingFrameBuffer scenery, Matrix4f lightVP) {
         if (rmps.isEmpty()) return;
 //        GLUtil.checkGlError("drawRenderObject 0");
         RenderMeshPrimitive rmp = rmps.get(0);
@@ -127,7 +188,8 @@ public class AnimatedModelRenderer extends AbstractRenderer {
             return;
         }
         RenderMaterial material = rmp.getMaterial();
-        AnimatedShader shader = rmp.getShader();
+        boolean depth = lightVP != null;
+        AnimatedShader shader = depth ? rmp.getDepthShader() : rmp.getShader();
         if (shader == null || shader.getProgramId() == 0) {
             //select shader permutation, compile and link program.
             List<String> vertDefines = G3dUtil.getCachedList();
@@ -138,6 +200,8 @@ public class AnimatedModelRenderer extends AbstractRenderer {
             List<String> fragDefines = G3dUtil.getCachedList();
             fragDefines.addAll(vertDefines);//Add all the vert defines, some are needed
             fragDefines.addAll(material.getDefines());
+            fragDefines.add("SCENE_LIGHTS " + EntityShader.MAX_LIGHTS);
+            if (depth) fragDefines.add("ROLE_DEPTH 1");
 //            if (usePunctualLighting) {
 //                fragDefines.add("USE_PUNCTUAL 1");
 //                fragDefines.add("LIGHT_COUNT " + visibleLights.size());
@@ -166,7 +230,8 @@ public class AnimatedModelRenderer extends AbstractRenderer {
 
             shader.getAllUniformLocations(rmp, 0);
 //            GLUtil.checkGlError("drawRenderObject 0.4");
-            rmp.setShader(shader);
+            if (depth) rmp.setDepthShader(shader);
+            else rmp.setShader(shader);
 //            GLUtil.checkGlError("drawRenderObject 1");
 
             // clean up
@@ -175,25 +240,20 @@ public class AnimatedModelRenderer extends AbstractRenderer {
         }
         shader.start();
 
-//        if (usePunctualLighting) {
-//            shader.load_u_Lights(visibleLights);
-//        }
-
-//        GLUtil.checkGlError("drawRenderObject 1.3");
-
-        Matrix4f projMatrix = camera.getProjectionMatrix();
-        Matrix4f viewMatrix = camera.getViewMatrix();
-        Matrix4f.mul(projMatrix, viewMatrix, viewProjectionMatrix);
-
-        //Assert viewProjectionMatrix is filled out
-        //assert (!viewProjectionMatrix.toString().contains("nan"));
-
-        shader.load_u_ViewProjectionMatrix(viewProjectionMatrix);
+        boolean pbr = !depth && shader.loadSceneLights(scene, scenery);
+        if (depth) {
+            shader.load_u_ViewProjectionMatrix(lightVP);
+        } else {
+            Matrix4f.mul(camera.getProjectionMatrix(), camera.getViewMatrix(), viewProjectionMatrix);
+            shader.load_u_ViewProjectionMatrix(viewProjectionMatrix);
+        }
 
         for (int i = 0; i < rmps.size(); i++) {
             rmp = rmps.get(i);
+            instanceFrames[i * 2] = rmp.getAnimatedModel().getCurKeyFrame();
+            instanceFrames[i * 2 + 1] = rmp.getAnimatedModel().getTextureFrameIndex();
             if (rmp.getModelMatrics() != null) {
-                int curFK = rmp.getAnimatedModel().getCurKeyFrame();
+                int curFK = instanceFrames[i * 2];
                 if (curFK >= 0 && curFK < rmp.getModelMatrics().length) {//有效性检查
                     //用世界变换矩阵 * 模型矩阵当前帧的矩阵，得到最终结果
                     Matrix4f modelMat = rmp.getModelMatrics()[curFK];
@@ -213,10 +273,12 @@ public class AnimatedModelRenderer extends AbstractRenderer {
 //                shader.load_u_NormalMatrix(rmp.getNormalMatrix());
             }
         }
-        shader.load_u_ModelMatrix(modelMatrics);
+        shader.load_u_ModelMatrix(modelMatrics, rmps.size());
 
-        shader.load_u_Exposure(1.0f);
-        shader.load_u_Camera(camera.getPosition());
+        if (!depth) {
+            shader.load_u_Exposure(1.0f);
+            shader.load_u_Camera(camera.getPosition());
+        }
 
 //        GLUtil.checkGlError("drawRenderObject 1.4");
 
@@ -233,7 +295,7 @@ public class AnimatedModelRenderer extends AbstractRenderer {
             glEnable(GL_CULL_FACE);
         }
 
-        if (material.getGLTFMaterial().getAlphaMode() == GLTFAlphaMode.BLEND) {
+        if (!depth && material.getAlphaMode() == GLTFAlphaMode.BLEND) {
             glEnable(GL_BLEND);
             glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             glBlendEquation(GL_FUNC_ADD);
@@ -243,11 +305,13 @@ public class AnimatedModelRenderer extends AbstractRenderer {
 //        GLUtil.checkGlError("drawRenderObject 3");
 
         int vertexCount = shader.bindAttributes(rmp.getGlAttributes());
-        shader.bindInstanceGlow(rmps);
+        if (!depth) shader.bindInstanceGlow(rmps);
 //        GLUtil.checkGlError("drawRenderObject 4");
 
-        shader.load_materialProperties(material);
-        shader.load_materialTextures(material);
+        if (!depth || material.getAlphaMode() != GLTFAlphaMode.OPAQUE) {
+            shader.load_materialProperties(material);
+            shader.load_materialTextures(material, pbr);
+        }
 //        GLUtil.checkGlError("drawRenderObject 6");
 
         updateAnimationUniforms(shader, rmps);
@@ -255,7 +319,7 @@ public class AnimatedModelRenderer extends AbstractRenderer {
 
         int textureGridSize = rmp.getGltfMeshPrimitive().gltf.getTextureGridSize();
         shader.load_u_TextureGridSize(textureGridSize);
-        shader.load_u_TextureFrameIndex(textureFrameIndices);
+        shader.loadInstanceFrames(instanceFrames, rmps.size());
 
         if (drawIndexed) {
             GLTFAccessor indexAccessor = rmp.getGltfMeshPrimitive().getIndicesAccessor();
@@ -292,19 +356,6 @@ public class AnimatedModelRenderer extends AbstractRenderer {
                 shader.load_u_jointMatrixTexWidth(gltfSkin.getJointKFTexWidth());
 //                GLUtil.checkGlError("updateAnimationUniforms 4");
 
-                for (int i = 0; i < rmps.size(); i++) {
-                    rmp = rmps.get(i);
-                    mesh = rmp.getMesh();
-                    int curKF = mesh.getAnimatedModel().getCurKeyFrame();
-                    keyFrames[i] = curKF;
-
-                    textureFrameIndices[i] = mesh.getAnimatedModel().getTextureFrameIndex();
-//                    shader.load_u_jointMatrices(gltfSkin.getJointKeyFrameMatrics()[curKF]);
-//                    shader.load_u_jointNormalMatrices(gltfSkin.getJointKeyFrameNormMatrics()[curKF]);
-                    // GLUtil.checkGlError("updateAnimationUniforms 5");
-                }
-//                    GLUtil.checkGlError("updateAnimationUniforms 6");
-                shader.load_u_frameIndex(keyFrames);
             } else {
                 shader.load_u_jointMatrices(skin.getJointMatrices());
                 shader.load_u_jointNormalMatrices(skin.getJointNormalMatrices());

@@ -1,11 +1,5 @@
 #version 330 
 
-//${MAX_LIGHT_DEFINE_IN_PROGRAM}
-#ifndef MAX_LIGHT
-#define MAX_LIGHT  4
-#endif
-
-
 in vec3 position;
 in vec2 textureCoordinates;
 in vec3 normal;
@@ -19,7 +13,7 @@ in float instanceTransparency;  // 实例透明度
 
 out vec2 pass_textureCoordinates;
 out vec3 surfaceNormal;
-out vec3 toLightVector[MAX_LIGHT];
+out vec3 pass_pos;
 out vec3 toCameraVector;
 out float visibility;
 out float distanceToCam;
@@ -27,7 +21,6 @@ flat out float pass_opacity;
 
 uniform mat4 projectionMatrix;
 uniform mat4 viewMatrix;
-uniform vec3 lightPosition[MAX_LIGHT];
 
 uniform float useFakeLighting;
 
@@ -115,9 +108,7 @@ void main(void) {
     }
 
     surfaceNormal = (transformationMatrix * vec4(actualNormal, 0.0)).xyz;
-    for (int i = 0;i < MAX_LIGHT; i++) {
-        toLightVector[i] = lightPosition[i] - worldPosition.xyz;
-    }
+    pass_pos = worldPosition.xyz;
     toCameraVector = (inverse(viewMatrix) * vec4(0.0, 0.0, 0.0, 1.0)).xyz - worldPosition.xyz;
 
     float distance = length(positionRelativeToCam.xyz);

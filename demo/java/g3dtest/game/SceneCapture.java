@@ -4,6 +4,7 @@ import org.mini.g3d.animation.AnimatedModel;
 import org.mini.g3d.core.Light;
 import org.mini.g3d.core.MainFrameBuffer;
 import org.mini.g3d.core.Scene;
+import org.mini.g3d.core.MapLighting;
 import org.mini.g3d.core.vector.Vector3f;
 import org.mini.gui.callback.GCallBack;
 import org.mini.g3d.entity.Entity;
@@ -24,6 +25,10 @@ import static org.mini.gl.GL.*;
 /** Fixed views and raw framebuffer exports for visually comparing shader changes. */
 final class SceneCapture {
     private static final String[] VIEWS = {"day-close", "day-wide", "night"};
+    private static final String[] TERRAIN_VIEWS = {"terrain-off", "terrain-on", "terrain-side"};
+    private static final String[] CHARACTER_VIEWS = {"characters-off", "characters-on", "characters-night"};
+    private static final String[] OBJECT_VIEWS = {"objects-on", "objects-off", "objects-restored"};
+    private static final String[] BRDF_VIEWS = {"brdf-off", "brdf-on", "brdf-night"};
     private static final String[] PLATFORM_VIEWS = {"platform-front", "platform-side", "platform-standing"};
     private static final String[] GLOW_VIEWS = {"crystal-day", "crystal-night", "crystal-occlusion"};
     private static final String[] PARTICLE_VIEWS = {"particles-batch", "particles-reused", "particles-budget"};
@@ -33,9 +38,17 @@ final class SceneCapture {
     private Emitter expiredEmitter;
     private int savedParticleBudget;
     private final boolean platform;
+    private final boolean terrain;
+    private final boolean brdf;
+    private static final String[] LIGHT_VIEWS = {"day-clear", "day-shadow", "day-rays", "day-wind",
+            "night-clear", "night-lit", "night-low", "night-restored"};
+    final boolean lighting;
+    private MapLighting lights;
+    private final boolean objects;
+    private final boolean characters;
     private final boolean glow;
     private TexturedModel crystalModel;
-    private Loader glowLoader;
+    private Loader captureLoader;
     private final Entity[] crystals = new Entity[3];
     private Entity occluder;
     private AnimatedModel crystalBackgroundActor;
@@ -46,6 +59,11 @@ final class SceneCapture {
         directory = new File(path);
         directory.mkdirs();
         this.platform = "platform".equals(mode);
+        this.characters = "characters".equals(mode);
+        this.lighting = "lighting".equals(mode);
+        this.objects = "objects".equals(mode);
+        this.brdf = "brdf".equals(mode);
+        this.terrain = brdf || "terrain".equals(mode);
         this.particles = "particles".equals(mode);
         this.glow = "glow".equals(mode) || particles;
     }
@@ -68,7 +86,7 @@ final class SceneCapture {
     }
 
     String heightMap() {
-        if (glow) return "/res/textures/terrain/review_flat_heightmap.png";
+        if (glow || objects || characters || lighting) return "/res/textures/terrain/review_flat_heightmap.png";
         return platform ? "/res/textures/terrain/cutaway_heightmap.png" : "/res/textures/terrain/heightmap1.png";
     }
 
@@ -81,7 +99,7 @@ final class SceneCapture {
             }
         }
         int view = frame / 4;
-        boolean night = glow ? view == 1 : !platform && view == 2;
+        boolean night = lighting ? view >= 4 : glow ? view == 1 : !objects && !platform && (!terrain || brdf) && view == 2;
         scene.getDayAndNight().setSecondsPerDay(86400);
         scene.getDayAndNight().reset();
         scene.getDayAndNight().setTime(night ? 2 * 3600 : 12 * 3600);
@@ -95,12 +113,129 @@ final class SceneCapture {
         scene.getCamera().setPitch(view == 1 ? 28f : 38f);
         scene.getCamera().setAngleAroundTarget(view == 1 ? 65f : 0f);
         scene.getCamera().setDistanceFromTarget(view == 1 ? 65f : 32f);
+        if (terrain) {
+            // Keep the same framing for A/B, then move the sun across the ground.
+            if (frame == 0) {
+                scene.getWaters().clear();
+                scene.clearGuis();
+                scene.getEntitieMap().clear();
+                scene.clearAnimatedModels();
+                scene.addAnimatedModel((AnimatedModel) scene.getCamera().getLookatTarget());
+            }
+            scene.getCamera().setPitch(44f);
+            scene.getCamera().setAngleAroundTarget(0f);
+            scene.getCamera().setDistanceFromTarget(19f);
+            if (brdf) {
+                scene.getTerrain().getTexturePack().setBrdfEnabled(view != 0);
+            } else {
+                scene.getTerrain().getTexturePack().setNormalStrength(view == 0 ? 0f : 1f);
+            }
+            scene.getSun().setPosition(!brdf && view == 2 ? 600f : -350f, 420f, 0f);
+        }
+        if (lighting) prepareLighting(scene, view);
+        if (characters) prepareCharacters(scene, view);
+        if (objects) prepareObjects(scene, view);
         if (platform) preparePlatform(scene, view);
         if (glow) prepareGlow(scene, view);
         if (particles) prepareParticles(scene, view);
         for (Iterator<AnimatedModel> it = scene.getAnimatedModelsIterator(); it.hasNext();) {
             it.next().setAnimationTimeScale(0f);
         }
+    }
+
+    private void prepareLighting(Scene scene, int view) {
+        if (frame == 0) {
+            lights = scene.getMapLighting();
+            System.out.println("LIGHT_CAPTURE lamps=" + lights.nightLights.length);
+            prepareCharacters(scene, 1);
+            float y = scene.getTerrain().getHeightOfTerrain(127.5f, 127.5f);
+            AnimatedModel player = (AnimatedModel) scene.getCamera().getLookatTarget();
+            player.getPosition().set(128.4f, y, 127.5f);
+            for (Iterator<AnimatedModel> it = scene.getAnimatedModelsIterator(); it.hasNext();) {
+                AnimatedModel model = it.next();
+                if (model != player) model.getPosition().set(126.6f, y, 127.5f);
+            }
+            captureLoader = new Loader();
+            TexturedModel pine = GamePanel.loadTexturedModel("/res/models/pine.ply", "/res/textures/pine.png", 1, captureLoader);
+            TexturedModel lamp = GamePanel.loadTexturedModel("/res/models/lamp.ply", "/res/textures/lamp.png", 1, captureLoader);
+            GamePanel.addLamps(scene, lamp, lights);
+            float[] trees = {134,129, 122,131, 131,136, 119,126, 136,135, 124,139, 141,142, 115,139};
+            for (int i = 0; i < trees.length; i += 2) {
+                scene.addEntity(new Entity(pine, new Vector3f(trees[i], y, trees[i+1]), 0, i*33, 0, 0.66f + (i%3)*0.14f));
+            }
+            // Fixed wind phases make shadow and beam comparisons reproducible.
+            lights.cloudSpeed = new float[]{0, 0};
+        }
+        scene.getLights().clear();
+        scene.getLights().add(scene.getSun());
+        scene.setMapLighting(view == 0 || view == 4 ? null : lights);
+        scene.setPbrEnabled(view != 6);
+        lights.sunShaftEnabled = view != 1;
+        lights.cloudOffset[0] = view == 3 ? -0.017f : -0.113f;
+        lights.cloudOffset[1] = view == 3 ? -0.018f : -0.054f;
+        scene.getCamera().setOffsetToTarget(-0.9f, -0.5f, 0f);
+        scene.getCamera().setPitch(22f);
+        scene.getCamera().setDistanceFromTarget(13.5f);
+        scene.getCamera().setAngleAroundTarget(0f);
+        scene.getSun().setPosition(-290f, 440f, 0f);
+    }
+
+    private void prepareCharacters(Scene scene, int view) {
+        AnimatedModel player = (AnimatedModel) scene.getCamera().getLookatTarget();
+        if (frame == 0) {
+            float floor = scene.getTerrain().getHeightOfTerrain(190f, 190f);
+            AnimatedModel other = null;
+            for (Iterator<AnimatedModel> it = scene.getAnimatedModelsIterator(); it.hasNext();) {
+                AnimatedModel model = it.next();
+                if (model != player) {
+                    other = model;
+                    break;
+                }
+            }
+            scene.getWaters().clear();
+            scene.clearGuis();
+            scene.getEntitieMap().clear();
+            scene.clearAnimatedModels();
+            player.getPosition().set(190f, floor, 190f);
+            player.setRotY(165f);
+            scene.addAnimatedModel(player);
+            if (other != null) {
+                other.getPosition().set(188.5f, floor, 190f);
+                other.setRotY(195f);
+                other.setAniClipIndex(0);
+                scene.addAnimatedModel(other);
+            }
+        }
+        scene.setPbrEnabled(view != 0);
+        scene.getCamera().setOffsetToTarget(-0.75f, -1f, 0f);
+        scene.getCamera().setPitch(10f);
+        scene.getCamera().setDistanceFromTarget(3.6f);
+        scene.getCamera().setAngleAroundTarget(0f);
+        scene.getSun().setPosition(-200f, 500f, 0f);
+    }
+
+    private void prepareObjects(Scene scene, int view) {
+        float y = scene.getTerrain().getHeightOfTerrain(190f, 190f);
+        if (frame == 0) {
+            scene.getWaters().clear();
+            scene.clearGuis();
+            scene.clearAnimatedModels();
+            scene.getEntitieMap().clear();
+            captureLoader = new Loader();
+            TexturedModel pine = GamePanel.loadTexturedModel("/res/models/pine.ply", "/res/textures/pine.png", 1, captureLoader);
+            TexturedModel lamp = GamePanel.loadTexturedModel("/res/models/lamp.ply", "/res/textures/lamp.png", 1, captureLoader);
+            TexturedModel fern = GamePanel.loadTexturedModel("/res/models/fern.ply", "/res/textures/fern_atlas_texture.png", 2, captureLoader);
+            scene.addEntity(new Entity(pine, new Vector3f(194.4f, y, 192.6f), 0f, 0f, 0f, 1.1f));
+            scene.addEntity(new Entity(lamp, new Vector3f(187.6f, y, 191.5f), 0f, 0f, 0f, 3.1f));
+            scene.addEntity(new Entity(fern, 1, new Vector3f(194f, y, 189f), 0f, 0f, 0f, 1.4f));
+            scene.addEntity(new Entity(fern, 2, new Vector3f(189.6f, y, 188.6f), 0f, 40f, 0f, 1.1f));
+        }
+        scene.setPbrEnabled(view != 1);
+        scene.getCamera().getLookatTarget().getPosition().set(190f, y, 190f);
+        scene.getCamera().setPitch(24f);
+        scene.getCamera().setDistanceFromTarget(9.5f);
+        scene.getCamera().setAngleAroundTarget(0f);
+        scene.getSun().setPosition(-350f, 380f, -180f);
     }
 
     private void prepareGlow(Scene scene, int view) {
@@ -119,8 +254,8 @@ final class SceneCapture {
             if (crystalBackgroundActor != null) scene.addAnimatedModel(crystalBackgroundActor);
             scene.getEntitieMap().clear();
             // Loader owns the GL resources; retain it for the entire capture session.
-            glowLoader = new Loader();
-            crystalModel = glowLoader.loadTexturedModel("/res/models/i287_crystal.ply", "/res/textures/i287.png", 1);
+            captureLoader = new Loader();
+            crystalModel = GamePanel.loadTexturedModel("/res/models/i287_crystal.ply", "/res/textures/i287.png", 1, captureLoader);
             float[] opacities = {1f, .5f, .25f};
             for (int i = 0; i < crystals.length; i++) {
                 float x = 190f + (i - 1) * 6f;
@@ -129,7 +264,7 @@ final class SceneCapture {
                 crystals[i].setTransparency(opacities[i]);
                 scene.addEntity(crystals[i]);
             }
-            TexturedModel rock = glowLoader.loadTexturedModel("/res/models/sball.ply", "/res/textures/sball.png", 1);
+            TexturedModel rock = captureLoader.loadTexturedModel("/res/models/sball.ply", "/res/textures/sball.png", 1);
             occluder = new Entity(rock, new Vector3f(196f, 19.4f, 182f), 0f, 0f, 0f, 4f);
         }
         float floor = scene.getTerrain().getHeightOfTerrain(190f, 190f);
@@ -277,7 +412,8 @@ final class SceneCapture {
         header[15] = (byte) (height >> 8);
         header[16] = 32;
         header[17] = 8;
-        File output = new File(directory, (particles ? PARTICLE_VIEWS : glow ? GLOW_VIEWS : platform ? PLATFORM_VIEWS : VIEWS)[view] + ".tga");
+        String[] names = lighting ? LIGHT_VIEWS : characters ? CHARACTER_VIEWS : objects ? OBJECT_VIEWS : brdf ? BRDF_VIEWS : terrain ? TERRAIN_VIEWS : particles ? PARTICLE_VIEWS : glow ? GLOW_VIEWS : platform ? PLATFORM_VIEWS : VIEWS;
+        File output = new File(directory, names[view] + ".tga");
         try (FileOutputStream stream = new FileOutputStream(output)) {
             stream.write(header);
             stream.write(pixels);
@@ -285,7 +421,7 @@ final class SceneCapture {
         } catch (Exception ex) {
             throw new RuntimeException("Cannot write scene capture", ex);
         }
-        if (view == VIEWS.length - 1) {
+        if (view == names.length - 1) {
             if (particles) {
                 EffectMaster.cleanUp();
                 ParticleMaster.clear();

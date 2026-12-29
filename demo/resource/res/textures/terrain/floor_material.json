@@ -1,0 +1,8 @@
+{
+  "materials": {
+    "floor_sad_0":   { "roughness": 0.94 },
+    "floor_river_0": { "roughness": 0.38 },
+    "floor_sad_3":   { "roughness": 0.89 },
+    "floor_fens_0":  { "roughness": 0.91 }
+  }
+}

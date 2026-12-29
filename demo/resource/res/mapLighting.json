@@ -1,0 +1,23 @@
+{
+  "cloudShadowEnabled": true,
+  "cloudShadowStrength": 0.56,
+  "cloudScale": 0.009,
+  "cloudSpeed": [
+    0.0016,
+    0.0006
+  ],
+  "sunShaftEnabled": true,
+  "sunShaftStrength": 0.31,
+  "nightLights": [
+    {"x": 87, "z": 85, "height": 3.25, "color": [1, 0.29, 0.21], "intensity": 2.35, "radius": 8.2, "glow": 0.75},
+    {"x": 83, "z": 85.8, "height": 3.25, "color": [0.32, 0.57, 1], "intensity": 2.35, "radius": 8.2, "glow": 0.75},
+    {"x": 88, "z": 91, "height": 4.3, "color": [0.27, 1, 0.57], "intensity": 2.35, "radius": 9, "glow": 0.75},
+    {"x": 80, "z": 91, "height": 4.3, "color": [0.72, 0.43, 1], "intensity": 2.35, "radius": 9, "glow": 0.75},
+    {"x": 84, "z": 96, "height": 4.3, "color": [1, 0.78, 0.36], "intensity": 2.35, "radius": 9, "glow": 0.75},
+    {"x": 65, "z": 80, "height": 4.3, "color": [0.25, 0.9, 1], "intensity": 2.35, "radius": 9, "glow": 0.75},
+    {"x": 97, "z": 65, "height": 4.3, "color": [1, 0.43, 0.14], "intensity": 2.35, "radius": 9, "glow": 0.75},
+    {"x": 72, "z": 60, "height": 4.3, "color": [0.27, 1, 0.57], "intensity": 2.35, "radius": 9, "glow": 0.75},
+    {"x": 108, "z": 102, "height": 4.3, "color": [0.72, 0.43, 1], "intensity": 2.35, "radius": 9, "glow": 0.75},
+    {"x": 56, "z": 105, "height": 4.3, "color": [0.32, 0.57, 1], "intensity": 2.35, "radius": 9, "glow": 0.75}
+  ]
+}

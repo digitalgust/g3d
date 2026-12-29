@@ -2700,6 +2700,7 @@
             "doubleSided" : true,
             "name" : "Xian_Nv_DaoShi.001",
             "pbrMetallicRoughness" : {
+                "metallicFactor":0.2,"metallicRoughnessTexture":{"index":2},
                 "baseColorTexture" : {
                     "index" : 0
                 },
@@ -2795,7 +2796,8 @@
         {
             "sampler" : 0,
             "source" : 1
-        }
+        },
+        {"sampler":0,"source":2}
     ],
     "images" : [
         {
@@ -2807,7 +2809,8 @@
             "mimeType" : "image/png",
             "name" : "WuQi_Ren_Nv_CiKe",
             "uri" : "WuQi_Ren_Nv_CiKe.png"
-        }
+        },
+        {"mimeType":"image/png","uri":"Xian_Nv_DaoShi_mr.png"}
     ],
     "skins" : [
         {

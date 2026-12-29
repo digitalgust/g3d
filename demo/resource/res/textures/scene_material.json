@@ -1,0 +1,8 @@
+{
+  "materials": {
+    "pine": {"roughness": 0.84},
+    "fern_atlas_texture": {"roughness": 0.86},
+    "lamp": {"roughness": 0.45, "metallic": 0.32},
+    "i287": {"roughness": 0.26}
+  }
+}

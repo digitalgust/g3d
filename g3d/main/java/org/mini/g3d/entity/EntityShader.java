@@ -3,9 +3,12 @@ package org.mini.g3d.entity;
 import org.mini.g3d.core.ICamera;
 import org.mini.g3d.core.Light;
 import org.mini.g3d.core.ShaderProgram;
+import org.mini.g3d.core.textures.SurfaceMaterials;
 import org.mini.g3d.core.vector.Matrix4f;
 import org.mini.g3d.core.vector.Vector2f;
 import org.mini.g3d.core.vector.Vector3f;
+import org.mini.g3d.core.vector.Vector4f;
+import org.mini.gui.GToolkit;
 
 import java.util.Iterator;
 import java.util.List;
@@ -29,6 +32,12 @@ public class EntityShader extends ShaderProgram {
     private int location_numberOfRows;
     private int location_transparencyDistance;
     private int location_transparentPass;
+    private int location_material;
+    private int location_tileParams;
+    private int location_trimParams;
+    private final Vector2f trimParams = new Vector2f();
+    private final Vector3f tileParams = new Vector3f();
+    private final Vector4f materialParams = new Vector4f();
 
     Vector3f defaultLightPosition = new Vector3f(0, 0, 0);
     Vector3f defaultLightColour = new Vector3f(0, 0, 0);
@@ -36,15 +45,27 @@ public class EntityShader extends ShaderProgram {
 
     public EntityShader() {
         super(VERTEX_FILE, FRAGMENT_FILE);
+        start();
+        loadInt(getUniformLocation("materialMap"), 1);
+        stop();
     }
 
     protected String preProcessShader(String shader, int type) {
-        return defineMaxLights(shader);
+        return prepareSurfaceShader(shader);
     }
 
     public static String defineMaxLights(String shader) {
-        shader = shader.replace("${MAX_LIGHT_DEFINE_IN_PROGRAM}",
+        return shader.replace("${MAX_LIGHT_DEFINE_IN_PROGRAM}",
                 "\n#define MAX_LIGHT " + MAX_LIGHTS + "\n");
+    }
+
+    public static String prepareSurfaceShader(String shader) {
+        shader = defineMaxLights(shader);
+        if (shader.contains("//include surface.glsl")) {
+            String surface = GToolkit.readFileFromJarAsString("/org/mini/g3d/res/shader/surface.glsl", "utf-8");
+            String lighting = GToolkit.readFileFromJarAsString("/org/mini/g3d/res/shader/mapLighting.glsl", "utf-8");
+            shader = shader.replace("//include surface.glsl", lighting + "\n" + surface);
+        }
         return shader;
     }
 
@@ -70,6 +91,9 @@ public class EntityShader extends ShaderProgram {
         location_numberOfRows = super.getUniformLocation("numberOfRows");
         location_transparencyDistance = getUniformLocation("transparencyDistance");
         location_transparentPass = getUniformLocation("transparentPass");
+        location_material = getUniformLocation("material");
+        location_tileParams = getUniformLocation("tileParams");
+        location_trimParams = getUniformLocation("trimParams");
 
         location_lightPosition = new int[MAX_LIGHTS];
         location_lightColour = new int[MAX_LIGHTS];
@@ -80,6 +104,22 @@ public class EntityShader extends ShaderProgram {
             location_lightColour[i] = super.getUniformLocation("lightColour[" + i + "]");
             location_attenuation[i] = super.getUniformLocation("attenuation[" + i + "]");
         }
+    }
+
+    public void loadMaterial(SurfaceMaterials.Layer layer, float nightFactor) {
+        if (layer == null) {
+            materialParams.set(0f, 0f, 0f, 0f);
+        } else {
+            boolean masked = layer.getTileRoughness() > 0f || layer.getTrimRoughness() > 0f;
+            materialParams.set(layer.getRoughness(), layer.getMetallic(), layer.getEmissive(), masked ? 3f : 2f);
+            if (masked) {
+                tileParams.set(layer.getTileRoughness(), layer.getTileMetallic(), nightFactor);
+                trimParams.set(layer.getTrimRoughness(), layer.getTrimMetallic());
+                loadVector(location_tileParams, tileParams);
+                loadVector2D(location_trimParams, trimParams);
+            }
+        }
+        loadVector4f(location_material, materialParams);
     }
 
     public void loadNumberOfRows(int numberOfRows) {

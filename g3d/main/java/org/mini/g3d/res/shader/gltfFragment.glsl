@@ -26,8 +26,7 @@
 //BEGIN tonemapping.glsl////////////////////////////
 precision highp float;
 uniform float u_Exposure;
-const int MAX_INSTANCED_SIZE = 100;
-flat in int out_gl_InstanceID;
+flat in vec2 v_AtlasOffset;
 flat in vec4 v_InstanceGlow;
 
 out vec4 fragColor;
@@ -114,10 +113,6 @@ in vec2 v_UVCoord1;
 in vec2 v_UVCoord2;
 
 // 贴图拆分相关参数
-uniform int u_TextureGridSize; // 贴图网格大小，n行n列
-uniform int u_TextureFrameIndex[MAX_INSTANCED_SIZE]; // 每个实例使用的贴图帧索引
-
-// General Material
 #ifdef HAS_NORMAL_MAP
 uniform sampler2D u_NormalSampler;
 uniform float u_NormalScale;
@@ -173,26 +168,6 @@ uniform sampler2D u_brdfLUT;
 #endif
 
 // 辅助函数：根据网格大小和帧索引调整UV坐标
-vec2 adjustUVForTextureGrid(vec2 uv, int frameIndex) {
-    if (u_TextureGridSize <= 1) {
-        return uv; // 不需要调整
-    }
-
-    float gridSize = float(u_TextureGridSize);
-    float cellSize = 1.0 / gridSize;
-
-    // 计算在网格中的行列位置
-    int col = frameIndex % u_TextureGridSize;
-    int row = frameIndex / u_TextureGridSize;
-
-    // 调整UV坐标
-    vec2 adjustedUV;
-    adjustedUV.x = uv.x + cellSize * float(col);
-    adjustedUV.y = uv.y + cellSize * float(row);
-
-    return adjustedUV;
-}
-
 vec2 getNormalUV()
 {
     vec3 uv = vec3(v_UVCoord1, 1.0);
@@ -203,7 +178,7 @@ vec2 getNormalUV()
     #endif
     #endif
     // 使用实例ID调整UV
-    return adjustUVForTextureGrid(uv.xy, u_TextureFrameIndex[out_gl_InstanceID]);
+    return uv.xy + v_AtlasOffset;
 }
 
 vec2 getEmissiveUV()
@@ -217,7 +192,7 @@ vec2 getEmissiveUV()
     #endif
 
     // 使用实例ID调整UV
-    return adjustUVForTextureGrid(uv.xy, u_TextureFrameIndex[out_gl_InstanceID]);
+    return uv.xy + v_AtlasOffset;
 }
 
 vec2 getOcclusionUV()
@@ -230,7 +205,7 @@ vec2 getOcclusionUV()
     #endif
     #endif
     // 使用实例ID调整UV
-    return adjustUVForTextureGrid(uv.xy, u_TextureFrameIndex[out_gl_InstanceID]);
+    return uv.xy + v_AtlasOffset;
 }
 
 vec2 getBaseColorUV()
@@ -243,7 +218,7 @@ vec2 getBaseColorUV()
     #endif
     #endif
     // 使用实例ID调整UV
-    return adjustUVForTextureGrid(uv.xy, u_TextureFrameIndex[out_gl_InstanceID]);
+    return uv.xy + v_AtlasOffset;
 }
 
 vec2 getMetallicRoughnessUV()
@@ -256,7 +231,7 @@ vec2 getMetallicRoughnessUV()
     #endif
     #endif
     // 使用实例ID调整UV
-    return adjustUVForTextureGrid(uv.xy, u_TextureFrameIndex[out_gl_InstanceID]);
+    return uv.xy + v_AtlasOffset;
 }
 
 vec2 getSpecularGlossinessUV()
@@ -269,7 +244,7 @@ vec2 getSpecularGlossinessUV()
     #endif
     #endif
     // 使用实例ID调整UV
-    return adjustUVForTextureGrid(uv.xy, u_TextureFrameIndex[out_gl_InstanceID]);
+    return uv.xy + v_AtlasOffset;
 }
 
 vec2 getDiffuseUV()
@@ -282,7 +257,7 @@ vec2 getDiffuseUV()
     #endif
     #endif
     // 使用实例ID调整UV
-    return adjustUVForTextureGrid(uv.xy, u_TextureFrameIndex[out_gl_InstanceID]);
+    return uv.xy + v_AtlasOffset;
 }
 
 //BEGIN funtions.glsl/////////////////////////////
@@ -339,38 +314,36 @@ vec4 getVertexColor()
 // or from the interpolated mesh normal and tangent ins.
 vec3 getNormal()
 {
-    vec2 UV = getNormalUV();
-
-    // Retrieve the tangent space matrix
-    #ifndef HAS_TANGENTS
-    vec3 pos_dx = dFdx(v_Position);
-    vec3 pos_dy = dFdy(v_Position);
-    vec3 tex_dx = dFdx(vec3(UV, 0.0));
-    vec3 tex_dy = dFdy(vec3(UV, 0.0));
-    vec3 t = (tex_dy.t * pos_dx - tex_dx.t * pos_dy) / (tex_dx.s * tex_dy.t - tex_dy.s * tex_dx.t);
-
-    #ifdef HAS_NORMALS
-    vec3 ng = normalize(v_Normal);
+    #ifdef HAS_TANGENTS
+    vec3 ng = v_TBN[2];
+    #elif defined(HAS_NORMALS)
+    vec3 ng = v_Normal;
     #else
-    vec3 ng = cross(pos_dx, pos_dy);
+    vec3 ng = cross(dFdx(v_Position), dFdy(v_Position));
     #endif
-
-    t = normalize(t - ng * dot(ng, t));
-    vec3 b = normalize(cross(ng, t));
-    mat3 tbn = mat3(t, b, ng);
-    #else// HAS_TANGENTS
-    mat3 tbn = v_TBN;
-    #endif
+    ng *= inversesqrt(max(dot(ng, ng), 1e-24));
 
     #ifdef HAS_NORMAL_MAP
-    vec3 n = texture(u_NormalSampler, UV).rgb;
-    n = normalize(tbn * ((2.0 * n - 1.0) * vec3(u_NormalScale, u_NormalScale, 1.0)));
+    vec2 uv = getNormalUV();
+    vec3 detail = (2.0 * texture(u_NormalSampler, uv).rgb - 1.0) * vec3(u_NormalScale, u_NormalScale, 1.0);
+    #ifdef HAS_TANGENTS
+    mat3 tbn = v_TBN;
     #else
-    // The tbn matrix is linearly interpolated, so we need to re-normalize
-    vec3 n = normalize(tbn[2].xyz);
+    vec3 dx = dFdx(v_Position), dy = dFdy(v_Position);
+    vec2 du = dFdx(uv), dv = dFdy(uv);
+    float handedness = sign(du.x * dv.y - du.y * dv.x);
+    vec3 t = (dx * dv.y - dy * du.y) * handedness;
+    vec3 b = (dy * du.x - dx * dv.x) * handedness;
+    t -= ng * dot(ng, t);
+    if (dot(t, t) < 1e-20) return ng;
+    t = normalize(t);
+    vec3 axis = cross(ng, t);
+    mat3 tbn = mat3(t, axis * sign(dot(axis, b)), ng);
     #endif
-
-    return n;
+    return normalize(tbn * detail);
+    #else
+    return ng;
+    #endif
 }
 
 float getPerceivedBrightness(vec3 vector)
@@ -402,7 +375,7 @@ AngularInfo getAngularInfo(vec3 pointToLight, vec3 normal, vec3 view)
     vec3 n = normalize(normal);// Outward direction of surface point
     vec3 v = normalize(view);// Direction from surface point to view
     vec3 l = normalize(pointToLight);// Direction from surface point to light
-    vec3 h = normalize(l + v);// Direction of the vector between l and v
+    vec3 h = (l + v) * inversesqrt(max(dot(l + v, l + v), 1e-8));// Direction of the vector between l and v
 
     float NdotL = clamp(dot(n, l), 0.0, 1.0);
     float NdotV = clamp(dot(n, v), 0.0, 1.0);
@@ -466,6 +439,10 @@ uniform float u_AlphaCutoff;
 #endif
 
 uniform vec3 u_Camera;
+uniform highp int u_SceneLightCount;
+uniform vec3 u_ScenePosition[SCENE_LIGHTS];
+uniform vec3 u_SceneColour[SCENE_LIGHTS];
+uniform vec3 u_SceneAttenuation[SCENE_LIGHTS];
 
 uniform int u_MipCount;
 
@@ -575,7 +552,7 @@ vec3 getPointShade(vec3 pointToLight, MaterialInfo materialInfo, vec3 normal, ve
 {
     AngularInfo angularInfo = getAngularInfo(pointToLight, normal, view);
 
-    if (angularInfo.NdotL > 0.0 || angularInfo.NdotV > 0.0)
+    if (angularInfo.NdotL > 0.0 && angularInfo.NdotV > 0.0)
     {
         // Calculate the shading terms for the microfacet specular shading model
         vec3 F = specularReflection(materialInfo, angularInfo);
@@ -645,6 +622,50 @@ vec3 applySpotLight(Light light, MaterialInfo materialInfo, vec3 normal, vec3 vi
     return rangeAttenuation * spotAttenuation * light.intensity * light.color * shade;
 }
 
+#include <mapLighting.glsl>
+
+// Only static scenery is in this depth texture. Character proxies cannot self-shadow.
+uniform highp sampler2DShadow u_SceneryDepth;
+uniform mat4 u_SceneryMatrix;
+uniform bool u_ReceiveShadow;
+
+float sceneryTransmission() {
+    if (!u_ReceiveShadow) return 1.0;
+    vec3 uvz = (u_SceneryMatrix * vec4(v_Position, 1.0)).xyz;
+    if (any(lessThan(uvz, vec3(0.001))) || any(greaterThan(uvz, vec3(0.999)))) return 1.0;
+    uvz.z -= 0.00015;
+    return mix(0.28, 1.0, texture(u_SceneryDepth, uvz));
+}
+
+// One microfacet light plus inexpensive diffuse local lights, including the player's lamp.
+vec3 shadeScene(MaterialInfo m, vec3 n, vec3 v) {
+    float hemi = 0.5 + 0.5 * n.y;
+    vec3 sun = pow(max(u_SceneColour[0], vec3(0.0)), vec3(GAMMA));
+    vec3 fill = mix(vec3(0.98, 0.91, 0.86), vec3(0.91, 0.96, 1.05), hemi);
+    // Painted character textures need some fill even when facing away from the sun.
+    vec3 color = (m.diffuseColor + 0.24 * m.specularColor) * fill
+               * (0.38 + 0.17 * hemi) * (0.30 + 0.70 * sun) * mix(1.0, mapAmbient(), 0.5);
+    color += mapLight(v_Position, n, v, m.diffuseColor, m.specularColor, m.perceptualRoughness);
+    sun *= cloudTransmission(v_Position) * sceneryTransmission();
+    for (int i = 0; i < SCENE_LIGHTS; i++) {
+        if (i >= u_SceneLightCount) break;
+        if (!any(greaterThan(u_SceneColour[i], vec3(0.0)))) continue;
+        vec3 delta = u_ScenePosition[i] - v_Position;
+        float d = length(delta);
+        if (d < 0.0001) continue;
+        vec3 l = delta / d;
+        float att = max(dot(u_SceneAttenuation[i], vec3(1.0, d, d*d)), 0.001);
+        if (i == 0) {
+            color += getPointShade(l, m, n, v) * sun * (M_PI * 0.64 / att);
+        } else {
+            vec3 local = pow(max(u_SceneColour[i], vec3(0.0)), vec3(GAMMA));
+            color += m.diffuseColor * local * (0.45 * max(dot(n, l), 0.0) / max(att, 0.5));
+        }
+    }
+    vec3 peak = max(color - 0.8, vec3(0.0));
+    return min(color, vec3(0.8)) + peak / (1.0 + 5.0 * peak);
+}
+
 void main()
 {
     // Metallic and Roughness material properties are packed together
@@ -690,15 +711,14 @@ void main()
 
     #ifdef MATERIAL_METALLICROUGHNESS
 
-    #ifdef HAS_METALLIC_ROUGHNESS_MAP
-    // Roughness is stored in the 'g' channel, metallic is stored in the 'b' channel.
-    // This layout intentionally reserves the 'r' channel for (optional) occlusion map data
-    vec4 mrSample = texture(u_MetallicRoughnessSampler, getMetallicRoughnessUV());
-    perceptualRoughness = mrSample.g * u_RoughnessFactor;
-    metallic = mrSample.b * u_MetallicFactor;
-    #else
     metallic = u_MetallicFactor;
     perceptualRoughness = u_RoughnessFactor;
+    #ifdef HAS_METALLIC_ROUGHNESS_MAP
+    if (u_SceneLightCount > 0) {
+        vec4 mr = texture(u_MetallicRoughnessSampler, getMetallicRoughnessUV());
+        perceptualRoughness *= mr.g;
+        metallic *= mr.b;
+    }
     #endif
 
     // The albedo may be defined from a base texture or a flat color
@@ -710,7 +730,8 @@ void main()
 
     baseColor *= getVertexColor();
 
-    diffuseColor = baseColor.rgb * (vec3(1.0) - f0) * (1.0 - metallic);
+    diffuseColor = baseColor.rgb * (1.0 - metallic);
+    if (u_SceneLightCount == 0) diffuseColor *= 1.0 - f0;
 
     specularColor = mix(f0, baseColor.rgb, metallic);
 
@@ -724,6 +745,14 @@ void main()
     baseColor.a = 1.0;
     #endif
 
+    #ifdef ROLE_DEPTH
+    // RGBA clothing and hair use BLEND in RenderMaterial. Keep their solid texels.
+    #if !defined(ALPHAMODE_OPAQUE) && !defined(ALPHAMODE_MASK)
+    if (baseColor.a < 0.5) discard;
+    #endif
+    return;
+    #endif
+
     #ifdef ALPHAMODE_OPAQUE
     baseColor.a = 1.0;
     #endif
@@ -733,60 +762,39 @@ void main()
     return;
     #endif
 
-    perceptualRoughness = clamp(perceptualRoughness, 0.0, 1.0);
-    metallic = clamp(metallic, 0.0, 1.0);
-
-    // Roughness is authored as perceptual roughness; as is convention,
-    // convert to material roughness by squaring the perceptual roughness [2].
-    float alphaRoughness = perceptualRoughness * perceptualRoughness;
-
-    // Compute reflectance.
-    float reflectance = max(max(specularColor.r, specularColor.g), specularColor.b);
-
-    vec3 specularEnvironmentR0 = specularColor.rgb;
-    // Anything less than 2% is physically impossible and is instead considered to be shadowing. Compare to "Real-Time-Rendering" 4th editon on page 325.
-    vec3 specularEnvironmentR90 = vec3(clamp(reflectance * 50.0, 0.0, 1.0));
-
-    MaterialInfo materialInfo = MaterialInfo(
-    perceptualRoughness,
-    specularEnvironmentR0,
-    alphaRoughness,
-    diffuseColor,
-    specularEnvironmentR90,
-    specularColor
-    );
-
-    // LIGHTING
-
-    vec3 color = vec3(0.0, 0.0, 0.0);
-    vec3 normal = getNormal();
     vec3 view = normalize(u_Camera - v_Position);
+    vec3 color = diffuseColor;
+    if (u_SceneLightCount > 0) {
+        perceptualRoughness = clamp(perceptualRoughness, 0.18, 1.0);
+        metallic = clamp(metallic, 0.0, 1.0);
 
-    #ifdef USE_PUNCTUAL
-    for (int i = 0; i < LIGHT_COUNT; ++i)
-    {
-        Light light = u_Lights[i];
-        if (light.type == LightType_Directional)
-        {
-            color += applyDirectionalLight(light, materialInfo, normal, view);
-        }
-        else if (light.type == LightType_Point)
-        {
-            color += applyPointLight(light, materialInfo, normal, view);
-        }
-        else if (light.type == LightType_Spot)
-        {
-            color += applySpotLight(light, materialInfo, normal, view);
-        }
+        // Roughness is authored as perceptual roughness; as is convention,
+        // convert to material roughness by squaring the perceptual roughness [2].
+        float alphaRoughness = perceptualRoughness * perceptualRoughness;
+
+        // Compute reflectance.
+        float reflectance = max(max(specularColor.r, specularColor.g), specularColor.b);
+
+        vec3 specularEnvironmentR0 = specularColor.rgb;
+        // Anything less than 2% is physically impossible and is instead considered to be shadowing. Compare to "Real-Time-Rendering" 4th editon on page 325.
+        vec3 specularEnvironmentR90 = vec3(clamp(reflectance * 50.0, 0.0, 1.0));
+
+        MaterialInfo materialInfo = MaterialInfo(
+        perceptualRoughness,
+        specularEnvironmentR0,
+        alphaRoughness,
+        diffuseColor,
+        specularEnvironmentR90,
+        specularColor
+        );
+
+        vec3 normal = getNormal();
+        if (dot(normal, view) < 0.0) normal = -normal;
+        color = shadeScene(materialInfo, normal, view);
+        #ifdef USE_IBL
+        color += getIBLContribution(materialInfo, normal, view);
+        #endif
     }
-    #endif
-
-    // Calculate lighting contribution from image based lighting source (IBL)
-    #ifdef USE_IBL
-    color += getIBLContribution(materialInfo, normal, view);
-    #else
-    color += materialInfo.diffuseColor;
-    #endif
 
     float ao = 1.0;
     // Apply optional PBR terms for additional (optional) shading

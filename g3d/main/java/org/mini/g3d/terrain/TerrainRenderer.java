@@ -1,13 +1,10 @@
 package org.mini.g3d.terrain;
 
 import org.mini.g3d.core.AbstractRenderer;
-import org.mini.g3d.core.DisplayManager;
 import org.mini.g3d.core.MainFrameBuffer;
 import org.mini.g3d.core.Scene;
 import org.mini.g3d.core.models.RawModel;
-import org.mini.g3d.core.textures.Texture;
 import org.mini.g3d.core.util.G3dUtil;
-import org.mini.g3d.core.util.Loader;
 import org.mini.g3d.core.vector.Matrix4f;
 import org.mini.g3d.core.vector.Vector3f;
 import org.mini.g3d.core.vector.Vector4f;
@@ -18,14 +15,14 @@ import static org.mini.gl.GL.*;
 
 public class TerrainRenderer extends AbstractRenderer {
 
-    private static final String CLOUDNOISE = "/org/mini/g3d/res/water/normal.png";
-    //    private static final String CLOUDNOISE = "cloud/cloud";
-    Loader loader = new Loader();
-    private Texture noiseTex;
-
     private TerrainShader shader = new TerrainShader();
 
     ShadowMappingFrameBuffer shadowMappingFbo;
+    private ShadowMappingFrameBuffer characterMap;
+
+    public void setCharacterMap(ShadowMappingFrameBuffer map) {
+        characterMap = map;
+    }
 
     Matrix4f defaultDepthBiasMVP = new Matrix4f();
     Matrix4f cachedTransform = new Matrix4f();
@@ -40,7 +37,6 @@ public class TerrainRenderer extends AbstractRenderer {
      */
     public TerrainRenderer(ShadowMappingFrameBuffer shadowMappingFbo) {
 
-        this.noiseTex = new Texture(loader.loadTexture(CLOUDNOISE));
         this.shadowMappingFbo = shadowMappingFbo;
         shader.start();
         shader.connectTextureUnits();
@@ -55,14 +51,19 @@ public class TerrainRenderer extends AbstractRenderer {
         if (scene.getTerrain() == null) return;
 
         shader.start();
+        shader.loadMapLighting(scene);
+        if (characterMap != null) {
+            glActiveTexture(GL_TEXTURE5);
+            glBindTexture(GL_TEXTURE_2D, characterMap.getShadowMappingTexture());
+            shader.loadCharacterShadow(characterMap.getDepthBiasMVP(), 0.35f + 0.17f * scene.getDayAndNight().getNightFactor());
+        } else {
+            shader.loadCharacterShadow(null, 0f);
+        }
         shader.loadSkyColour(scene.getFogColor());
         shader.loadLights(scene.getLightIterator());
         shader.loadViewMatrix(scene.getCamera());
         Matrix4f projectionMatrix = scene.getCamera().getProjectionMatrix();
         shader.loadProjectionMatrix(projectionMatrix);
-        shader.loadCameraPosition(scene.getCamera().getPosition());
-        shader.loadLightPos(scene.getSun().getPosition());
-        shader.loadTime(DisplayManager.getTime());
         shader.loadTransparencyDistance(scene.getCamera().getDistanceFromTarget() - 1f);
         Entity target = scene.getCamera().getLookatTarget();
         boolean cutaway = mainPass && scene.isTerrainCutaway() && target != null;
@@ -79,7 +80,7 @@ public class TerrainRenderer extends AbstractRenderer {
 
         Terrain terrain = scene.getTerrain();
         //for(){
-        prepareTerrain(terrain);
+        prepareTerrain(terrain, scene.isPbrEnabled());
         loadModelMatrix(terrain);
         loadDepthBiasMPVMatrix(terrain);
 
@@ -94,7 +95,7 @@ public class TerrainRenderer extends AbstractRenderer {
         shader.stop();
     }
 
-    private void prepareTerrain(Terrain terrain) {
+    private void prepareTerrain(Terrain terrain, boolean enabled) {
         RawModel rawModel = terrain.getModel();
 
         glBindVertexArray(rawModel.getVaoID());
@@ -103,11 +104,11 @@ public class TerrainRenderer extends AbstractRenderer {
         glEnableVertexAttribArray(2);
         glEnableVertexAttribArray(3);
 
-        bindTextures(terrain);
+        bindTextures(terrain, enabled);
         shader.loadShineVariables(1, 0);
     }
 
-    private void bindTextures(Terrain terrain) {
+    private void bindTextures(Terrain terrain, boolean enabled) {
         TerrainTexturePack texturePack = terrain.getTexturePack();
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texturePack.getBackgroundTexture().getTextureID());
@@ -119,12 +120,28 @@ public class TerrainRenderer extends AbstractRenderer {
         glBindTexture(GL_TEXTURE_2D, texturePack.getbTexture().getTextureID());
         glActiveTexture(GL_TEXTURE4);
         glBindTexture(GL_TEXTURE_2D, terrain.getBlendMap().getTextureID());
-        glActiveTexture(GL_TEXTURE5);
-        glBindTexture(GL_TEXTURE_2D, noiseTex.getTextureID());
         if (shadowMappingFbo != null) {
             glActiveTexture(GL_TEXTURE6);
             glBindTexture(GL_TEXTURE_2D, shadowMappingFbo.getShadowMappingTexture());
         }
+
+        shader.loadMaterialSettings(texturePack, enabled);
+        bindLayer(0, texturePack.getBackgroundTexture(), texturePack, enabled);
+        bindLayer(1, texturePack.getrTexture(), texturePack, enabled);
+        bindLayer(2, texturePack.getgTexture(), texturePack, enabled);
+        bindLayer(3, texturePack.getbTexture(), texturePack, enabled);
+        glActiveTexture(GL_TEXTURE0);
+    }
+
+    private void bindLayer(int index, TerrainTexture texture, TerrainTexturePack pack, boolean enabled) {
+        // Packed maps still supply roughness and AO when the normal strength is zero.
+        boolean sample = enabled && texture.getNormalMapID() != 0 && (pack.getNormalStrength() > 0f
+                || (pack.isBrdfEnabled() && texture.isPacked()));
+        if (sample) {
+            glActiveTexture(GL_TEXTURE7 + index);
+            glBindTexture(GL_TEXTURE_2D, texture.getNormalMapID());
+        }
+        shader.loadLayer(index, texture, sample);
     }
 
     private void unbindTexturedModel() {
