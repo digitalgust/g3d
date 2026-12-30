@@ -82,6 +82,36 @@ public class BitmapFont {
     }
 
 
+    /** Insert a square icon before the character at iconIndex, keeping the whole line inside one slot. */
+    public int printStringWithIcon(String text, int iconIndex, GImage icon, long timeOut) {
+        if (dynTexture == null || icon == null || iconIndex < 0 || iconIndex > text.length()) return -1;
+        int slot = dynTexture.findSlot();
+        if (slot < 0) return -1;
+        dynTexture.setSlotTimeOut(slot, timeOut);
+        List<GuiTexture> list = dynTexture.getSlot(slot);
+        float centerX = (slot % ROWS_OF_GUI_FBO + 0.5f) / ROWS_OF_GUI_FBO;
+        float centerY = (slot / ROWS_OF_GUI_FBO + 0.5f) / ROWS_OF_GUI_FBO;
+        // Reserve two digit widths for the icon and leave room for glyph overhang.
+        float width = Math.min(DIGIT_WIDTH, 1f / ROWS_OF_GUI_FBO / (text.length() + 3f));
+        float x = centerX - (text.length() + 2) * width * 0.5f;
+        Vector2f digitScale = new Vector2f(width * 1.5f, DIGIT_WIDTH * 2);
+        float side = width * 1.8f;
+        for (int i = 0; i <= text.length(); i++) {
+            if (i == iconIndex) {
+                Vector2f pos = new Vector2f((x + width) * 2 - 1, centerY * 2 - 1);
+                list.add(new GuiTexture(icon.getGLTextureId(), 1, 0, pos, new Vector2f(side, side)));
+                x += width * 2;
+            }
+            if (i < text.length()) {
+                Vector2f pos = new Vector2f((x + width * 0.5f) * 2 - 1, centerY * 2 - 1);
+                list.add(new GuiTexture(numberImg.getGLTextureId(), rowsOfNumberTex,
+                        text.charAt(i) - assciiStartPos, pos, digitScale));
+                x += width;
+            }
+        }
+        return slot;
+    }
+
     public void gl_init() {
 
         dynTexture = new DynTextureGenerator(GUI_FBO_W, GUI_FBO_H, ROWS_OF_GUI_FBO);
