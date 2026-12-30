@@ -1,0 +1,69 @@
+{
+  "aniClips": [
+    {
+      "clipName": "IDLE",
+      "begin": 1,
+      "end": 60
+    },
+    {
+      "clipName": "RUN",
+      "begin": 70,
+      "end": 94
+    },
+    {
+      "clipName": "ATTACK01",
+      "begin": 230,
+      "end": 260
+    },
+    {
+      "clipName": "ATTACK02",
+      "begin": 180,
+      "end": 216
+    },
+    {
+      "clipName": "ATTACK03",
+      "begin": 270,
+      "end": 315
+    },
+    {
+      "clipName": "SKILL01",
+      "begin": 320,
+      "end": 360
+    },
+    {
+      "clipName": "STANDHIT",
+      "begin": 1,
+      "end": 10
+    },
+    {
+      "clipName": "DIE",
+      "begin": 100,
+      "end": 170
+    },
+    {
+      "clipName": "DEAD",
+      "begin": 169,
+      "end": 170
+    },
+    {
+      "clipName": "SING01",
+      "begin": 370,
+      "end": 385
+    },
+    {
+      "clipName": "SING02",
+      "begin": 386,
+      "end": 405
+    },
+    {
+      "clipName": "SING03",
+      "begin": 406,
+      "end": 420
+    },
+    {
+      "clipName": "SING",
+      "begin": 370,
+      "end": 420
+    }
+  ]
+}

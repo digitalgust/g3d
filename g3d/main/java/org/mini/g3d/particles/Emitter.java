@@ -31,6 +31,8 @@ public class Emitter {
     public int imageGrids;
     public String audioPath;
     public boolean additive = true;
+    public boolean priority;
+    public boolean cullEmission = true;
     private boolean depthTest = true;
     public Vector3f location;
     public Vector3f locationError = new Vector3f(0, 0, 0);
@@ -149,6 +151,8 @@ public class Emitter {
         cloned.imageGrids = imageGrids;
         cloned.audioPath = audioPath;
         cloned.additive = additive;
+        cloned.priority = priority;
+        cloned.cullEmission = cullEmission;
         cloned.depthTest = depthTest;
         cloned.location = location == null ? null : new Vector3f(location);
         cloned.locationError = locationError == null ? null : new Vector3f(locationError);
@@ -193,14 +197,21 @@ public class Emitter {
     }
 
     public void onEmitterTerminate(Vector3f systemCenter) {
-        int missing = Math.max(0, getMin() - generatedCount);
+        float rate = ParticleMaster.rate(this, systemCenter);
+        int minimum = rate > 0 && getMin() > 0 ? Math.max(1, Math.round(getMin() * rate)) : 0;
+        int missing = Math.max(0, minimum - generatedCount);
         if (getMax() > 0) missing = Math.min(missing, Math.max(0, getMax() - generatedCount));
         for (int i = 0; i < missing && emitParticle(systemCenter); i++) generatedCount++;
     }
 
     public void generateParticles(Vector3f systemCenter) {
         if (texture == null || terminated) return;
-        float particlesToCreate = Math.max(0f, pps) * Math.max(0f, DisplayManager.getFrameTimeSeconds());
+        float rate = ParticleMaster.rate(this, systemCenter);
+        if (rate <= 0) {
+            resetEmissionPath();
+            return;
+        }
+        float particlesToCreate = Math.max(0f, pps) * rate * Math.max(0f, DisplayManager.getFrameTimeSeconds());
         int count = (int) Math.floor(particlesToCreate);
         if (random.nextFloat() < particlesToCreate - count) count++;
         if (getMax() > 0) count = Math.min(count, Math.max(0, getMax() - generatedCount));
@@ -227,7 +238,7 @@ public class Emitter {
 
     private boolean emitParticle(Vector3f center) {
         if (texture == null || (maxAlive > 0 && aliveCount >= maxAlive)) return false;
-        Particle p = ParticleMaster.obtain();
+        Particle p = ParticleMaster.obtain(priority);
         if (p == null) return false;
         Vector3f velocity;
         if (direction != null && direction.lengthSquared() > .000001f) {

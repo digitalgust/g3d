@@ -39,6 +39,8 @@ public class Particle {
 
     private float elapsedTime = 0;
     private float distance;
+    float viewDepth;
+    int renderOrder;
 
     private Vector3f reusableChange = new Vector3f();
 
@@ -111,18 +113,19 @@ public class Particle {
     protected boolean update(ICamera camera) {
 
         if (modifiers != null) {
-            for (ParticleModifier pm : modifiers) {
-                pm.update(this);
+            for (int i = 0; i < modifiers.size(); i++) {
+                modifiers.get(i).update(this);
             }
         }
-        velocity.y += GRAVITY * this.gravityEffect * DisplayManager.getFrameTimeSeconds();
-        reusableChange.set(velocity);
-        reusableChange.scale(DisplayManager.getFrameTimeSeconds());
-        Vector3f.add(reusableChange, this.position, this.position);
-        updateTextureCoordInfo();
+        float dt = DisplayManager.getFrameTimeSeconds();
+        velocity.y += GRAVITY * gravityEffect * dt;
+        position.x += velocity.x * dt;
+        position.y += velocity.y * dt;
+        position.z += velocity.z * dt;
+        if (texture.getNumberOfRows() > 1) updateTextureCoordInfo();
         Vector3f.sub(camera.getPosition(), position, reusableChange);
         distance = reusableChange.lengthSquared();
-        this.elapsedTime += DisplayManager.getFrameTimeSeconds();
+        this.elapsedTime += dt;
         alive = this.elapsedTime < this.lifeLength;
         return alive;
     }

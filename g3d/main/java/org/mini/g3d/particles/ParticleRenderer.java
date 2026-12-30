@@ -46,9 +46,13 @@ public class ParticleRenderer extends AbstractRenderer {
     }
 
     private final List<Particle> ordered = new ArrayList<>();
+    private final List<Particle> alpha = new ArrayList<>();
+    private final ParticleView frustum = new ParticleView();
+    private int[] offsets = new int[0];
+    private Particle[] grouped = new Particle[0];
     private final Comparator<Particle> backToFront = new Comparator<Particle>() {
         public int compare(Particle a, Particle b) {
-            return Float.compare(viewDepth(b), viewDepth(a));
+            return Float.compare(b.viewDepth, a.viewDepth);
         }
     };
     private Matrix4f view;
@@ -61,6 +65,56 @@ public class ParticleRenderer extends AbstractRenderer {
         return -(m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]);
     }
 
+    // Additive draws commute only between consecutive alpha draws. Preserve the
+    // original stable sort's tie order, including coplanar decals and sparks.
+    private void sortMixed() {
+        int n = ordered.size(), count = alpha.size();
+        if (count == 0) return;
+        for (int i = 0; i < n; i++) {
+            Particle p = ordered.get(i);
+            p.viewDepth = viewDepth(p);
+            p.renderOrder = i;
+        }
+        if (count == n || (count > 128 && count > n / 4)) {
+            Collections.sort(ordered, backToFront);
+            return;
+        }
+        if (count > 1) Collections.sort(alpha, backToFront);
+        if (offsets.length <= count) offsets = new int[(count + 1) * 2];
+        if (grouped.length < n) grouped = new Particle[n + n / 2];
+        for (int i = 0; i <= count; i++) offsets[i] = 0;
+        for (int i = 0; i < n; i++) {
+            Particle p = ordered.get(i);
+            if (!p.getTexture().usesAdditiveBlending()) continue;
+            int lo = 0, hi = count;
+            while (lo < hi) {
+                int mid = (lo + hi) >>> 1;
+                Particle boundary = alpha.get(mid);
+                int cmp = backToFront.compare(p, boundary);
+                if (cmp < 0 || (cmp == 0 && i < boundary.renderOrder)) hi = mid;
+                else lo = mid + 1;
+            }
+            p.renderOrder = lo;
+            offsets[lo]++;
+        }
+        int start = 0;
+        for (int i = 0; i < count; i++) {
+            int end = start + offsets[i];
+            offsets[i] = start;
+            grouped[end] = alpha.get(i);
+            start = end + 1;
+        }
+        offsets[count] = start;
+        for (int i = 0; i < n; i++) {
+            Particle p = ordered.get(i);
+            if (p.getTexture().usesAdditiveBlending()) grouped[offsets[p.renderOrder]++] = p;
+        }
+        for (int i = 0; i < n; i++) {
+            ordered.set(i, grouped[i]);
+            grouped[i] = null;
+        }
+    }
+
     public void render(Map<ParticleTexture, List<Particle>> particles, Scene scene) {
         if (particles.isEmpty()) return;
         int depthTestState = glIsEnabled(GL_DEPTH_TEST);
@@ -69,21 +123,29 @@ public class ParticleRenderer extends AbstractRenderer {
         prepare();
         try {
             view = scene.getCamera().getViewMatrix();
+            frustum.update(scene.getCamera());
             shader.loadProjectionMatrix(scene.getCamera().getProjectionMatrix());
             shader.loadViewMatrix(view);
             // World particles first; intentional depth-disabled overlays form the last layer.
             for (int layer = 0; layer < 2; layer++) {
                 boolean depthTest = layer == 0;
-                boolean needsSorting = false;
+                alpha.clear();
                 ordered.clear();
                 for (Map.Entry<ParticleTexture, List<Particle>> entry : particles.entrySet()) {
                     if (entry.getKey().isDepthTest() == depthTest) {
-                        ordered.addAll(entry.getValue());
-                        needsSorting |= !entry.getKey().usesAdditiveBlending();
+                        boolean additive = entry.getKey().usesAdditiveBlending();
+                        List<Particle> batch = entry.getValue();
+                        for (int i = 0; i < batch.size(); i++) {
+                            Particle p = batch.get(i);
+                            float radius = Math.abs(p.getScale()) * .71f;
+                            if (!frustum.visible(p.getPosition(), radius) ||
+                                    ParticleMaster.beyondRange(p, radius)) continue;
+                            ordered.add(p);
+                            if (!additive) alpha.add(p);
+                        }
                     }
                 }
-                // Additive-only batches commute. With smoke/alpha, sort across ALL textures.
-                if (needsSorting) Collections.sort(ordered, backToFront);
+                sortMixed();
                 if (depthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
                 int first = 0;
                 while (first < ordered.size()) {
@@ -103,6 +165,7 @@ public class ParticleRenderer extends AbstractRenderer {
                 }
             }
         } finally {
+            alpha.clear();
             ordered.clear();
             finish();
             glDepthMask(depthMask[0] != 0 ? GL_TRUE : GL_FALSE);

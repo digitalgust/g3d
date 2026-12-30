@@ -156,6 +156,7 @@ public class Scene {
 
     public void update() {
         dayAndNight.update();
+        ParticleMaster.prepareEmission(camera);
         EffectMaster.update();
         ParticleMaster.update(getCamera());
 

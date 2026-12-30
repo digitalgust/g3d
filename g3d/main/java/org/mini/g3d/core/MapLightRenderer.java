@@ -102,11 +102,23 @@ final class MapLightRenderer {
                 0, GL_RGBA, GL_UNSIGNED_BYTE, data, 0);
     }
 
-    // One batch of depth-tested translucent quads. No framebuffer read or scene copy.
+    // Without fog both types can share a single draw even at dusk.
     void render(Scene scene) {
+        render(scene, true, true);
+    }
+
+    void renderShafts(Scene scene) {
+        render(scene, true, false);
+    }
+
+    void renderHalos(Scene scene) {
+        render(scene, false, true);
+    }
+
+    private void render(Scene scene, boolean shafts, boolean halos) {
         float[] p = scene.mapLightParams;
-        int beams = p[11] > 0 ? 9 : 0;
-        int lamps = p[1] > 0 ? volume.glowCount : 0;
+        int beams = shafts && p[11] > 0 ? 9 : 0;
+        int lamps = halos && p[1] > 0 ? volume.glowCount : 0;
         if (beams + lamps == 0) return;
         if (shader == null) {
             shader = new StreakShader();

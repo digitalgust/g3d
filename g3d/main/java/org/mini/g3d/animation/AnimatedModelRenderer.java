@@ -9,6 +9,7 @@ import org.mini.g3d.animation.gltf2.loader.data.GLTFMeshPrimitive;
 import org.mini.g3d.animation.gltf2.loader.data.GLTFSkin;
 import org.mini.g3d.animation.gltf2.render.*;
 import org.mini.g3d.core.AbstractRenderer;
+import org.mini.g3d.core.DisplayManager;
 import org.mini.g3d.core.ICamera;
 import org.mini.g3d.core.Camera;
 import org.mini.g3d.entity.Entity;
@@ -126,7 +127,12 @@ public class AnimatedModelRenderer extends AbstractRenderer {
         flush(camera, null, null, lightVP);
     }
 
+    private int lastBatchCount;
+
+    public int getLastBatchCount() { return lastBatchCount; }
+
     private void flush(ICamera camera, Scene scene, ShadowMappingFrameBuffer scenery, Matrix4f lightVP) {
+        lastBatchCount = 0;
         List<RenderMeshPrimitive> batch = G3dUtil.getCachedList();
 
         for (GLTFSkin gltfSkin : pendingRenders.keySet()) {
@@ -147,6 +153,7 @@ public class AnimatedModelRenderer extends AbstractRenderer {
                         if (cnt >= AnimatedShader.MAX_INSTANCED_SIZE) break;
                     }
                     drawRenderObject(camera, batch, scene, scenery, lightVP);
+                    lastBatchCount++;
                     batch.clear();
                 }
             }
@@ -251,14 +258,18 @@ public class AnimatedModelRenderer extends AbstractRenderer {
         for (int i = 0; i < rmps.size(); i++) {
             rmp = rmps.get(i);
             int offset = i * AnimatedShader.INSTANCE_FRAME_STRIDE;
-            int curFK = rmp.getAnimatedModel().getCurKeyFrame();
+            AnimatedModel model = rmp.getAnimatedModel();
+            int curFK = model.getCurKeyFrame();
             instanceFrames[offset] = curFK;
-            instanceFrames[offset + 1] = rmp.getAnimatedModel().getTextureFrameIndex();
+            instanceFrames[offset + 1] = model.getTextureFrameIndex();
+            HitFlash flash = depth ? null : model.getHitFlash();
+            instanceFrames[offset + 2] = flash == null ? 0 : flash.sample(DisplayManager.getCurrentTime());
+            instanceFrames[offset + 3] = flash != null && flash.edgeFocus() ? 1 : 0;
             if (rmp.getModelMatrics() != null) {
                 if (curFK >= 0 && curFK < rmp.getModelMatrics().length) {//有效性检查
                     //用世界变换矩阵 * 模型矩阵当前帧的矩阵，得到最终结果
                     Matrix4f modelMat = rmp.getModelMatrics()[curFK];
-                    Matrix4f worldMat = rmp.getAnimatedModel().getTransform();
+                    Matrix4f worldMat = model.getTransform();
                     GLMath.mat4x4_mul(modelMatrics[i].mat, worldMat.mat, modelMat.mat);
 //
 //                Matrix4f normMat = rmp.getModelNormMatrics()[curFK];

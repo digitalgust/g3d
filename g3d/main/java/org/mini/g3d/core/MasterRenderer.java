@@ -5,6 +5,7 @@ import org.mini.g3d.entity.EntityRenderer;
 import org.mini.g3d.fog.VolumetricFogRenderer;
 import org.mini.g3d.gui.GuiRenderer;
 import org.mini.g3d.particles.ParticleMaster;
+import org.mini.g3d.particles.RibbonRenderer;
 import org.mini.g3d.particles.ParticleRenderer;
 import org.mini.g3d.shadowmap.ShadowMappingFrameBuffer;
 import org.mini.g3d.shadowmap.ShadowMappingRenderer;
@@ -32,6 +33,7 @@ public class MasterRenderer extends AbstractRenderer {
     private WaterRenderer waterRenderer;
     private GuiRenderer guiRenderer;
     private ParticleRenderer particleRenderer;
+    private final RibbonRenderer ribbons = new RibbonRenderer();
     private VolumetricFogRenderer fogRenderer;
     private final MapLightRenderer mapLights = new MapLightRenderer();
 
@@ -110,13 +112,12 @@ public class MasterRenderer extends AbstractRenderer {
                 scene.getTerrain() == null ? null : shadowMappingFbo);
 //        GLUtil.checkGlError(this.getClass().getCanonicalName() + "renderMainPass animatedModelRenderer");
 
-        mapLights.render(scene);
-
         // 体积雾放在粒子之前: 粒子(技能特效/飘血数字)不写深度, 若先画粒子后画雾,
         // 雾按深度判断会把特效像素背后的天空当云海, 整片云画到特效上, 叠云部分被洗白
         // 包级总开关优先于用户设置和地图配置。关闭时不创建renderer，
         // 因而不会编译雾效/拷贝shader、上传3D噪声纹理或分配雾效FBO。
         if (DisplayManager.isVolumetricFogEnabled() && scene.isVolumetricFog() && scene.isMapVolumetricFog()) {
+            mapLights.renderShafts(scene);
             // 在主帧缓冲begin/end之间渲染体积雾效
             if (fogRenderer == null) {
                 fogRenderer = new VolumetricFogRenderer(scene.getCamera().getProjectionMatrix());
@@ -132,6 +133,10 @@ public class MasterRenderer extends AbstractRenderer {
             fogRenderer.setFogDepthFade(scene.getFogDepthFade());
             fogRenderer.render(scene, mainFbo);
 //            GLUtil.checkGlError(this.getClass().getCanonicalName() + " renderMainPass fogRenderer");
+            // 光晕不写深度，若先画，盆口上方的光会被背景云海覆盖。保留场景深度测试。
+            mapLights.renderHalos(scene);
+        } else {
+            mapLights.render(scene);
         }
 
         // Transparent entities need the terrain AND characters behind them already drawn.
@@ -139,6 +144,7 @@ public class MasterRenderer extends AbstractRenderer {
 
         // 粒子（本身包含混合控制）
         synchronized (ParticleMaster.class) {
+            ParticleMaster.renderRibbons(ribbons, scene.getCamera());
             particleRenderer.render(ParticleMaster.getParticles(), scene);
         }
 //        GLUtil.checkGlError(this.getClass().getCanonicalName() + " renderMainPass particleRenderer");
@@ -224,6 +230,7 @@ public class MasterRenderer extends AbstractRenderer {
         guiRenderer.cleanUp();
         GLUtil.checkGlError("err");
         particleRenderer.cleanUp();
+        ribbons.cleanUp();
         GLUtil.checkGlError("err");
         if (fogRenderer != null) {
             fogRenderer.cleanUp();

@@ -1,8 +1,6 @@
 package org.mini.g3d.particles;
 
 import org.mini.g3d.animation.AnimatedModel;
-import org.mini.g3d.animation.gltf2.loader.data.GLTFAccessor;
-import org.mini.g3d.animation.gltf2.render.RenderMeshPrimitive;
 import org.mini.g3d.animation.gltf2.render.RenderNode;
 import org.mini.g3d.core.DisplayManager;
 import org.mini.g3d.core.ICamera;
@@ -11,7 +9,7 @@ import org.mini.g3d.core.vector.Vector3f;
 import org.mini.gui.GImage;
 
 /** Bounded, instance-local wisps and sparks sampled from a rigid equipment mesh. */
-public final class NodeFlameEffect {
+public final class NodeFlameEffect extends WeaponPose {
     private static final float SIZE_MULTIPLIER = 1.3f;
     private static final float BRIGHTNESS_MULTIPLIER = 1.25f;
     // Green, blue, purple, red, yellow and white, visible together around the blade.
@@ -19,25 +17,16 @@ public final class NodeFlameEffect {
             {.12f, 1f, .25f}, {.12f, .45f, 1f}, {.72f, .12f, 1f},
             {1f, .12f, .18f}, {1f, .85f, .12f}, {1f, 1f, 1f}
     };
-    private final AnimatedModel model;
-    private final RenderNode slot;
     private final FlameEmitter wisps;
     private final FlameEmitter sparks;
-    private final Matrix4f world = new Matrix4f();
     private final Matrix4f viewProjection = new Matrix4f();
     private final Vector3f center = new Vector3f();
-    private RenderNode visibleSlot;
-    private RenderMeshPrimitive primitive;
-    private float[] minimum, maximum;
-    private int axis;
-    private float localLength, worldLength;
     private float red, green, blue, strength = 1f;
     private boolean multicolor;
     private long lastFrame = -1;
 
     public NodeFlameEffect(AnimatedModel model, RenderNode slot, GImage texture) {
-        this.model = model;
-        this.slot = slot;
+        super(model, slot);
         wisps = new FlameEmitter(texture, false);
         sparks = new FlameEmitter(texture, true);
     }
@@ -68,31 +57,7 @@ public final class NodeFlameEffect {
         float distance2 = dx * dx + dy * dy + dz * dz;
         if (distance2 > 65f * 65f) return;
 
-        RenderNode visible = slot.getReplacer() == null ? slot : slot.getReplacer();
-        if (visible != visibleSlot) {
-            visibleSlot = visible;
-            primitive = null;
-            localLength = 0f;
-            findPrimitive(visible);
-        }
-        if (primitive == null) return;
-        // Mirror AnimatedModelRenderer's cached-current-frame matrix selection exactly.
-        Matrix4f[] cached = primitive.getModelMatrics();
-        if (cached != null) {
-            int keyFrame = primitive.getAnimatedModel().getCurKeyFrame();
-            if (keyFrame >= 0 && keyFrame < cached.length) {
-                Matrix4f.mul(primitive.getAnimatedModel().getTransform(), cached[keyFrame], world);
-            } else {
-                world.load(primitive.getWorldTransform());
-            }
-        } else {
-            world.load(primitive.getWorldTransform());
-        }
-        float[] m = world.mat;
-        int column = axis * 4;
-        worldLength = localLength * (float) Math.sqrt(m[column] * m[column]
-                + m[column + 1] * m[column + 1] + m[column + 2] * m[column + 2]);
-        if (!(worldLength > .01f && worldLength < 20f)) return;
+        if (!resolve()) return;
         transformPoint((minimum[0] + maximum[0]) * .5f,
                 (minimum[1] + maximum[1]) * .5f, (minimum[2] + maximum[2]) * .5f, center);
         if (!inView(camera)) return;
@@ -121,45 +86,6 @@ public final class NodeFlameEffect {
             }
         }
         return true;
-    }
-
-    private void findPrimitive(RenderNode node) {
-        if (node instanceof RenderMeshPrimitive) {
-            RenderMeshPrimitive candidate = (RenderMeshPrimitive) node;
-            // This path handles rigid replacements, not vertices needing CPU skinning.
-            if (candidate.getMesh().getSkin() == null && !candidate.isSkip()) {
-                GLTFAccessor positions = candidate.getGlAttributes().get("a_Position");
-                float[] min = positions.getMin(), max = positions.getMax();
-                if (min != null && max != null && min.length >= 3 && max.length >= 3) {
-                    for (int i = 0; i < 3; i++) {
-                        float length = max[i] - min[i];
-                        if (length > localLength) {
-                            primitive = candidate;
-                            minimum = min;
-                            maximum = max;
-                            axis = i;
-                            localLength = length;
-                        }
-                    }
-                }
-            }
-        }
-        for (RenderNode child : node.getChildren()) {
-            findPrimitive(child.getReplacer() == null ? child : child.getReplacer());
-        }
-    }
-
-    private void transformPoint(float x, float y, float z, Vector3f result) {
-        float[] m = world.mat;
-        result.set(m[0] * x + m[4] * y + m[8] * z + m[12],
-                m[1] * x + m[5] * y + m[9] * z + m[13],
-                m[2] * x + m[6] * y + m[10] * z + m[14]);
-    }
-
-    private static void setComponent(Vector3f vector, int axis, float value) {
-        if (axis == 0) vector.x = value;
-        else if (axis == 1) vector.y = value;
-        else vector.z = value;
     }
 
     private final class FlameEmitter extends Emitter {

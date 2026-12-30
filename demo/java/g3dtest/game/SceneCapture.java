@@ -24,6 +24,14 @@ import static org.mini.gl.GL.*;
 
 /** Fixed views and raw framebuffer exports for visually comparing shader changes. */
 final class SceneCapture {
+    final HitDemo hit;
+    final boolean swing;
+    private final boolean swingBench;
+    private final boolean flight;
+    private final boolean flightBench;
+    private Scene benchmarkScene;
+    private static final String[] FLIGHT_VIEWS = {"shot","blade","spell","heal","buff","curse",
+            "heal-impact","buff-impact","blade-impact","low","tracking"};
     private static final String[] VIEWS = {"day-close", "day-wide", "night"};
     private static final String[] TERRAIN_VIEWS = {"terrain-off", "terrain-on", "terrain-side"};
     private static final String[] CHARACTER_VIEWS = {"characters-off", "characters-on", "characters-night"};
@@ -58,6 +66,11 @@ final class SceneCapture {
     private SceneCapture(String path, String mode) {
         directory = new File(path);
         directory.mkdirs();
+        hit = HitDemo.create(mode);
+        swingBench = "swing-bench".equals(mode);
+        swing = swingBench || "swing".equals(mode);
+        flightBench = "flight-bench".equals(mode);
+        flight = "flight".equals(mode) || flightBench;
         this.platform = "platform".equals(mode);
         this.characters = "characters".equals(mode);
         this.lighting = "lighting".equals(mode);
@@ -86,7 +99,7 @@ final class SceneCapture {
     }
 
     String heightMap() {
-        if (glow || objects || characters || lighting) return "/res/textures/terrain/review_flat_heightmap.png";
+        if (hit != null || swing || glow || objects || characters || lighting || flight) return "/res/textures/terrain/review_flat_heightmap.png";
         return platform ? "/res/textures/terrain/cutaway_heightmap.png" : "/res/textures/terrain/heightmap1.png";
     }
 
@@ -99,10 +112,10 @@ final class SceneCapture {
             }
         }
         int view = frame / 4;
-        boolean night = lighting ? view >= 4 : glow ? view == 1 : !objects && !platform && (!terrain || brdf) && view == 2;
+        boolean night = hit != null ? hit.night(frame) : swing ? false : lighting ? view >= 4 : glow ? view == 1 : !objects && !platform && (!terrain || brdf) && view == 2;
         scene.getDayAndNight().setSecondsPerDay(86400);
         scene.getDayAndNight().reset();
-        scene.getDayAndNight().setTime(night ? 2 * 3600 : 12 * 3600);
+        scene.getDayAndNight().setTime((night ? 2 : hit != null ? 16 : 12) * 3600);
         scene.getSun().setColor(night ? Scene.SUN_COLOR_NIGHT : Scene.SUN_COLOR_DAY);
         scene.setFogColor(night ? Scene.FOG_COLOR_NIGHT : Scene.FOG_COLOR_DAY);
         // Only keep the sun and the same local fill in both shader versions.
@@ -134,6 +147,12 @@ final class SceneCapture {
         }
         if (lighting) prepareLighting(scene, view);
         if (characters) prepareCharacters(scene, view);
+        if (hit != null) {
+            if (frame == 0) prepareCharacters(scene, 1);
+            hit.prepare(scene, frame);
+        }
+        if (swing) prepareSwing(scene);
+        if (flight) prepareFlight(scene, view);
         if (objects) prepareObjects(scene, view);
         if (platform) preparePlatform(scene, view);
         if (glow) prepareGlow(scene, view);
@@ -178,6 +197,94 @@ final class SceneCapture {
         scene.getCamera().setDistanceFromTarget(13.5f);
         scene.getCamera().setAngleAroundTarget(0f);
         scene.getSun().setPosition(-290f, 440f, 0f);
+    }
+
+    private static final int[] STARTS = {230, 230, 180, 270, 320, 180};
+    private static final int[] LENGTHS = {30, 30, 36, 45, 40, 36};
+    private int swingIndex, swingFrame;
+    private WeaponTrailEffect activeSwing;
+
+    private void prepareSwing(Scene scene) {
+        benchmarkScene = scene;
+        AnimatedModel actor = (AnimatedModel) scene.getCamera().getLookatTarget();
+        if (frame == 0) {
+            prepareCharacters(scene, 1);
+            scene.clearAnimatedModels();
+            scene.addAnimatedModel(actor);
+            actor.setSubstitute("WuQi_.*", org.mini.g3d.animation.gltf2.loader.GLTFImporter.loadFile("/res/ani/swing/1.gltf"));
+            scene.getCamera().setPositionSmoothingEnabled(false);
+            scene.setVolumetricFog(false);
+            actor.setRotY(145);
+        }
+        scene.getCamera().setOffsetToTarget(0f, 1.35f, 0f);
+        scene.getCamera().setHeightOfLand(0);
+        scene.getCamera().setAngleAroundTarget(0);
+        scene.getCamera().setDistanceFromTarget(swingIndex == 3 || swingIndex == 4 ? 6.25f : 4.95f);
+        scene.getCamera().setPitch(19);
+    }
+
+    void pose(AnimatedModel actor) {
+        int clip = swingIndex == 5 ? 3 : Math.max(2, swingIndex + 1);
+        actor.setAniClipIndex(clip);
+        actor.setCurKeyFrame(STARTS[swingIndex] + Math.min(swingFrame, LENGTHS[swingIndex]-1));
+        if (swingFrame == 0 && swingIndex > 0) {
+            int[] colors = {0, 0xc4e4ff, 0xffb45a, 0x69ff90, 0x729aff, 0xffb45a};
+            final WeaponTrailEffect trail = actor.weaponTrail("WuQi_.*", colors[swingIndex], swingIndex > 1);
+            if (trail == null) throw new IllegalStateException("Missing weapon");
+            activeSwing = trail;
+            if (swingIndex == 5) {
+                actor.clearNodeFlames();
+                actor.setNodeGlow("WuQi_.*", 0, 0, 0, 0);
+                ParticleMaster.clear();
+            }
+            if (swingIndex == 4) {
+                actor.setNodeGlow("WuQi_.*", .2f, .5f, 1f, 2.4f);
+                actor.setNodeFlame("WuQi_.*", GToolkit.getCachedImageFromJar("/res/textures/particle_whiteball.png"),
+                        .2f,.5f,1f,1f,true);
+            }
+            // Pin the animation clock independently of framebuffer readback.
+            final float step = swingIndex == 5 ? 1f/15 : 1f/30;
+            ParticleMaster.addRibbon(new RibbonEffect() {
+                public boolean update(float dt) { return trail.update(step); }
+                public void draw(RibbonRenderer batch, int quality) { trail.draw(batch, quality); }
+            }, true);
+            trail.update(step);
+        }
+        if (swingFrame == LENGTHS[swingIndex] && activeSwing != null) activeSwing.stop();
+    }
+
+    private void prepareFlight(Scene scene, int view) {
+        benchmarkScene = scene;
+        prepareCharacters(scene, 1);
+        AnimatedModel actor = (AnimatedModel) scene.getCamera().getLookatTarget();
+        Vector3f start = actor.getPosition();
+        actor.setRotY(90);
+        scene.getCamera().setPositionSmoothingEnabled(false);
+        scene.getCamera().setOffsetToTarget(3.5f, 1.4f, 0);
+        scene.getCamera().setHeightOfLand(0);
+        scene.getCamera().setDistanceFromTarget(7.2f);
+        scene.getCamera().setPitch(14);
+        scene.setVolumetricFog(false);
+        Vector3f end = new Vector3f(start.x + 7, start.y, start.z);
+        for (Iterator<AnimatedModel> it = scene.getAnimatedModelsIterator(); it.hasNext();) {
+            AnimatedModel other = it.next();
+            if (other != actor) {
+                other.getPosition().set(end.x, end.y, end.z + (view == 10 ? 1.8f : 0));
+                other.setRotY(270);
+            }
+        }
+        if (frame % 4 != 0) return;
+        ParticleMaster.clear();
+        ParticleMaster.setRibbonQuality(view == 9 ? 1 : 4);
+        FlightEffect.Style[] styles = FlightEffect.Style.values();
+        int index = view < 6 ? view : view == 6 ? 3 : view == 7 || view == 9 ? 4 : view == 8 ? 1 : 2;
+        final FlightEffect shot = new FlightEffect(start, () -> end, styles[index]);
+        if (view == 10) end.z += 1.8f;
+        shot.update(view >= 6 && view <= 8 ? shot.getDuration() + .105f : shot.getDuration() * .72f);
+        ParticleMaster.addRibbon(new RibbonEffect() {
+            public boolean update(float dt) { return true; }
+            public void draw(RibbonRenderer batch, int quality) { shot.draw(batch, quality); }
+        }, true);
     }
 
     private void prepareCharacters(Scene scene, int view) {
@@ -379,7 +486,28 @@ final class SceneCapture {
             System.out.println("SCENE_CAPTURE render GL error at frame " + frame + ": " + renderError);
             throw new RuntimeException("Render GL error: " + renderError);
         }
-        if (++frame % 4 != 0) return;
+        frame++;
+        if (swingBench) {
+            if (frame == 4) {
+                SwingBenchmark.run(fbo, benchmarkScene);
+                System.exit(0);
+            }
+            return;
+        }
+        if (hit != null && hit.benchmark) {
+            if (frame == 4) {
+                hit.run(fbo);
+                System.exit(0);
+            }
+            return;
+        }
+        boolean sequence = swing || (hit != null && hit.film);
+        if (!sequence && frame % 4 != 0) return;
+        if (flightBench) {
+            FlightBenchmark.run(fbo, benchmarkScene);
+            System.exit(0);
+            return;
+        }
         int view = frame / 4 - 1;
         if (particles) {
             System.out.println("PARTICLE_CAPTURE view=" + view + " live=" + ParticleMaster.getActiveCount()
@@ -413,13 +541,27 @@ final class SceneCapture {
         header[16] = 32;
         header[17] = 8;
         String[] names = lighting ? LIGHT_VIEWS : characters ? CHARACTER_VIEWS : objects ? OBJECT_VIEWS : brdf ? BRDF_VIEWS : terrain ? TERRAIN_VIEWS : particles ? PARTICLE_VIEWS : glow ? GLOW_VIEWS : platform ? PLATFORM_VIEWS : VIEWS;
-        File output = new File(directory, names[view] + ".tga");
+        if (flight) names = FLIGHT_VIEWS;
+        if (hit != null) names = HitDemo.VIEWS;
+        File output = new File(directory, (sequence ? String.valueOf(frame-1) : names[view]) + ".tga");
         try (FileOutputStream stream = new FileOutputStream(output)) {
             stream.write(header);
             stream.write(pixels);
             System.out.println("SCENE_CAPTURE " + output.getAbsolutePath());
         } catch (Exception ex) {
             throw new RuntimeException("Cannot write scene capture", ex);
+        }
+        if (hit != null && hit.film) {
+            if (frame >= HitDemo.FRAMES) System.exit(0);
+            return;
+        }
+        if (swing) {
+            swingFrame += swingIndex == 5 ? 2 : 1;
+            if (swingFrame >= LENGTHS[swingIndex] + 7) {
+                swingFrame = 0;
+                if (++swingIndex == LENGTHS.length) System.exit(0);
+            }
+            return;
         }
         if (view == names.length - 1) {
             if (particles) {

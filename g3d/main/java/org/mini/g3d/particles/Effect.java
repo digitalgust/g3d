@@ -29,6 +29,12 @@ public class Effect {
     public Effect() {
     }
 
+    public void setParticlePriority(boolean priority) {
+        if (emitters != null) for (Emitter emitter : emitters) {
+            if (emitter != null) emitter.priority = priority;
+        }
+    }
+
 
     public void update() {
         if (exit) return;

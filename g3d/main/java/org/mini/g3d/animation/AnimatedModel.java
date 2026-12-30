@@ -8,6 +8,7 @@ import org.mini.g3d.animation.gltf2.render.RenderNode;
 import org.mini.g3d.core.DisplayManager;
 import org.mini.g3d.core.ICamera;
 import org.mini.g3d.particles.NodeFlameEffect;
+import org.mini.g3d.particles.WeaponTrailEffect;
 import org.mini.gui.GImage;
 import org.mini.g3d.core.models.RawModel;
 import org.mini.g3d.core.models.TexturedModel;
@@ -30,6 +31,12 @@ import java.util.List;
  * Please using FBX2glTF tool translate fbx to gltf, but not blender
  */
 public class AnimatedModel extends Entity implements Cloneable {
+
+    private HitFlash hitFlash;
+
+    /** Optional per-instance feedback. Configure before adding the model to the scene. */
+    public void setHitFlash(HitFlash effect) { hitFlash = effect; }
+    public HitFlash getHitFlash() { return hitFlash; }
 
     GLTF gltf;
     protected Entity shadowNode;
@@ -371,6 +378,20 @@ public class AnimatedModel extends Entity implements Cloneable {
     }
 
 
+    /** Bind after selecting an attack clip. Changing clips ends emission. */
+    public WeaponTrailEffect weaponTrail(String slotName, int rgb, boolean skill) {
+        RenderNode slot = findRenderNode(slotName, rootRenderNode);
+        return slot == null ? null : new WeaponTrailEffect(this, slot, rgb, skill);
+    }
+
+    /** Set emission on this instance's named slot, including current/future substitutes. */
+    public boolean setNodeGlow(String slotName, float red, float green, float blue, float intensity) {
+        RenderNode slot = findRenderNode(slotName, rootRenderNode);
+        if (slot == null) return false;
+        slot.setInstanceGlow(red, green, blue, intensity);
+        return true;
+    }
+
     /**
      * 用gltf的mesh替换原模型组中名为slotName的mesh
      * 用于换装
@@ -384,14 +405,6 @@ public class AnimatedModel extends Entity implements Cloneable {
      * @param slotName
      * @param gltf
      */
-    /** Set emission on this instance's named slot, including current/future substitutes. */
-    public boolean setNodeGlow(String slotName, float red, float green, float blue, float intensity) {
-        RenderNode slot = findRenderNode(slotName, rootRenderNode);
-        if (slot == null) return false;
-        slot.setInstanceGlow(red, green, blue, intensity);
-        return true;
-    }
-
     public void setSubstitute(String slotName, GLTF gltf) {
         RenderNode source = findRenderNode(slotName, rootRenderNode);
         if (source != null) {

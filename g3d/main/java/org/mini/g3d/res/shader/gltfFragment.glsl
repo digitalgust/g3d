@@ -28,6 +28,7 @@ precision highp float;
 uniform float u_Exposure;
 flat in vec2 v_AtlasOffset;
 flat in vec4 v_InstanceGlow;
+flat in vec2 v_HitFlash;
 
 out vec4 fragColor;
 
@@ -666,6 +667,18 @@ vec3 shadeScene(MaterialInfo m, vec3 n, vec3 v) {
     return min(color, vec3(0.8)) + peak / (1.0 + 5.0 * peak);
 }
 
+// Apply after tone mapping so legacy and PBR use the same flash envelope.
+vec3 hitTint(vec3 rgb, float rim) {
+    if (v_HitFlash.x == 0.0) return rgb;
+    float strength = abs(v_HitFlash.x);
+    float boss = v_HitFlash.y;
+    bool critical = v_HitFlash.x < 0.0;
+    vec3 warm = critical ? vec3(1.0, 0.42, 0.26) : vec3(1.0, 0.91, 0.78);
+    vec3 edge = critical ? vec3(1.0, 0.09, 0.025) : vec3(1.0, 0.43, 0.17);
+    float weight = mix(1.0 - 0.54 * boss, 1.15 + 0.85 * boss, rim);
+    return mix(rgb, mix(warm, edge, rim), strength * weight);
+}
+
 void main()
 {
     // Metallic and Roughness material properties are packed together
@@ -758,11 +771,12 @@ void main()
     #endif
 
     #ifdef MATERIAL_UNLIT
-    fragColor = vec4(LINEARtoSRGB(baseColor.rgb), baseColor.a);
+    fragColor = vec4(hitTint(LINEARtoSRGB(baseColor.rgb), 0.0), baseColor.a);
     return;
     #endif
 
     vec3 view = normalize(u_Camera - v_Position);
+    float hitRim = 0.0;
     vec3 color = diffuseColor;
     if (u_SceneLightCount > 0) {
         perceptualRoughness = clamp(perceptualRoughness, 0.18, 1.0);
@@ -791,6 +805,10 @@ void main()
         vec3 normal = getNormal();
         if (dot(normal, view) < 0.0) normal = -normal;
         color = shadeScene(materialInfo, normal, view);
+        if (v_HitFlash.x != 0.0) {
+            float edge = 1.0 - clamp(dot(normal, view), 0.0, 1.0);
+            hitRim = edge * edge;
+        }
         #ifdef USE_IBL
         color += getIBLContribution(materialInfo, normal, view);
         #endif
@@ -825,7 +843,7 @@ void main()
     #ifndef DEBUG_OUTPUT// no debug
 
     // regular shading
-    fragColor = vec4(toneMap(color), baseColor.a);
+    fragColor = vec4(hitTint(toneMap(color), hitRim), baseColor.a);
 
     #else// debug output
 

@@ -40,10 +40,10 @@ public class DayAndNight {
         secondsPerDay = seconds;
         secondsPerHour = secondsPerDay / 24;
         timeSegDef = new int[][]{
-                {0 * secondsPerHour, 5 * secondsPerHour, NIGHT},//0h-5h  =0 (NIGHT)
-                {5 * secondsPerHour, 9 * secondsPerHour, NIGHT_TO_DAY},
-                {9 * secondsPerHour, 21 * secondsPerHour, DAY},
-                {21 * secondsPerHour, 24 * secondsPerHour, DAY_TO_NIGHT},
+                {0 * secondsPerHour, 13 * secondsPerHour, NIGHT},//0h-5h  =0 (NIGHT)
+                {13 * secondsPerHour, 14 * secondsPerHour, NIGHT_TO_DAY},
+                {14 * secondsPerHour, 23 * secondsPerHour, DAY},
+                {23 * secondsPerHour, 24 * secondsPerHour, DAY_TO_NIGHT},
         };
     }
 

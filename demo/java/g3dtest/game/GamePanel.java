@@ -159,9 +159,11 @@ public class GamePanel extends GOpenGLPanel {
         // Models end
         // Animation
 
-        GLTF gltf = GLTFImporter.loadFile("/res/ani/Xian_Nan_YiSheng.gltf");
+        String actorPath = sceneCapture != null && (sceneCapture.swing || sceneCapture.hit != null)
+                ? "/res/ani/swing/Ren_Nan_JianKe" : "/res/ani/Xian_Nan_YiSheng";
+        GLTF gltf = GLTFImporter.loadFile(actorPath + ".gltf");
         gltfData.put(gltf.getSource(), gltf);
-        AniGroup aniGroup = GLTFImporter.loadAniGroup("/res/ani/Xian_Nan_YiSheng.json");
+        AniGroup aniGroup = GLTFImporter.loadAniGroup(actorPath + ".json");
         if (gltf.getAniGroup() == null) {
             ExportJointsKeyFrameMatrics.export(gltf, aniGroup);
         }
@@ -321,6 +323,8 @@ public class GamePanel extends GOpenGLPanel {
 
         updateAnimatedModel();
 
+        if (sceneCapture != null && sceneCapture.swing) sceneCapture.pose(player);
+        if (sceneCapture != null && sceneCapture.hit != null) sceneCapture.hit.pose();
         renderEngine.renderScene(scene);
         if (sceneCapture != null) sceneCapture.capture(renderEngine.getMainFbo());
 

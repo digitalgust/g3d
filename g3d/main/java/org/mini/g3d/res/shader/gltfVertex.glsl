@@ -7,7 +7,7 @@
 //animation.glsl/////////
 
 const int MAX_INSTANCED_SIZE = 100;
-// Keep one full vector per instance for Adreno 610. xy = pose and atlas frames, zw = padding.
+// Keep one full vector per instance for Adreno 610. xy = pose and atlas frames, zw = signed hit strength and edge emphasis.
 uniform ivec4 u_InstanceFrames[MAX_INSTANCED_SIZE];
 uniform int u_TextureGridSize;
 flat out vec2 v_AtlasOffset;
@@ -283,6 +283,7 @@ uniform highp int u_SceneLightCount;
 
 in vec4 a_InstanceGlow;
 flat out vec4 v_InstanceGlow;
+flat out vec2 v_HitFlash;
 
 void main()
 {
@@ -292,6 +293,7 @@ void main()
         v_AtlasOffset = vec2(frame % u_TextureGridSize, frame / u_TextureGridSize) / float(u_TextureGridSize);
     }
     v_InstanceGlow = a_InstanceGlow;
+    v_HitFlash = vec2(u_InstanceFrames[gl_InstanceID].zw) * vec2(0.001, 1.0);
     mat4 model = u_ModelMatrix[gl_InstanceID];
     vec4 pos = a_Position;
     #ifdef USE_MORPHING
